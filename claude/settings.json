@@ -281,5 +281,13 @@
   },
   "cleanupPeriodDays": 365,
   "autoCompactWindow": 300000,
-  "idleCompaction": false
+  "idleCompaction": false,
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    }
+  }
 }
