@@ -1,14 +1,14 @@
 // Run with: node opencode/anchor.test.mjs [hooks dir, default this repo's claude/hooks]
 // A temp HOME and config dir: nothing reads or writes the real ~/.claude.
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import { noteFile, removeNote, writeNote } from "./plugins/ccsetup-anchor/handoff.js"
 import { removeWindow, windowFile, windowsDir, writeWindow } from "./plugins/ccsetup-anchor/lease.js"
-import plugin, { KEY, addReminders, lastAssistant } from "./plugins/ccsetup-anchor/server.js"
+import plugin, { KEY, addReminders, lastAssistant, memory, memoryRoot } from "./plugins/ccsetup-anchor/server.js"
 
 const hooksDir = process.argv[2] ?? fileURLToPath(new URL("../claude/hooks", import.meta.url))
 const tmp = mkdtempSync(path.join(tmpdir(), "anchor-"))
@@ -88,6 +88,26 @@ assert.match(puts[0].value, /^# Context Size\n\nsave at 200k\n\n# Task Anchor\n\
 assert.doesNotMatch(puts[0].value, /# Orchestration|# Guardrails|@AGENTS/)
 assert.ok(puts[0].value.includes(path.join(transcriptDir, "memory")))
 assert.match(puts[0].value, /- \[Fact\]\(fact\.md\) — a fact/)
+
+// A config dir that mirrors ~/.claude (its settings.json links to ~/.claude/settings.json) uses ~/.claude's memory.
+const mainClaude = path.join(tmp, "home", ".claude")
+const mainMemory = path.join(mainClaude, "projects", slug(proj), "memory")
+mkdirSync(mainMemory, { recursive: true })
+writeFileSync(path.join(mainMemory, "MEMORY.md"), "# Memory Index\n\n- [Shared](shared.md) — a shared fact\n")
+writeFileSync(path.join(mainClaude, "settings.json"), "{}\n")
+assert.equal(memoryRoot(), cfg) // no settings.json in the config dir: its own memory
+writeFileSync(path.join(cfg, "settings.json"), "{}\n")
+assert.equal(memoryRoot(), cfg) // a copy is not a mirror
+rmSync(path.join(cfg, "settings.json"))
+symlinkSync(path.join(mainClaude, "settings.json"), path.join(cfg, "settings.json"))
+assert.equal(memoryRoot(), mainClaude)
+assert.equal(memoryRoot(mainClaude), mainClaude) // ~/.claude itself
+const mirrored = memory(proj)
+assert.ok(mirrored.includes(path.join(mainMemory, "MEMORY.md")))
+assert.match(mirrored, /- \[Shared\]\(shared\.md\)/)
+assert.doesNotMatch(mirrored, /- \[Fact\]/)
+assert.match(mirrored, /^# Context Size\n\nsave at 200k/) // the rules still come from the config dir's CLAUDE.md
+rmSync(path.join(cfg, "settings.json"))
 
 // Owned by ses_t, no TUI views it (opencode run): the declared task, and the claim keeps its pid.
 writeFileSync(task, "STATE 2026-11-12 | ACTIVE | next: do x\nowner: ses_t\npid: 1\n")
