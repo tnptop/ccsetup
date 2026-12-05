@@ -3,7 +3,7 @@
 // sends the task anchor, the Context Size and Task Anchor rules, and the memory index to the model instead.
 // It fails open: any error, timeout, missing script or missing Git Bash means it does nothing, never a block.
 import { execFileSync, spawn } from "node:child_process"
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs"
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { anchorDirOf, takeHandoff } from "./handoff.js"
@@ -81,11 +81,23 @@ export function sections(text, names) {
     .join("\n\n")
 }
 
+// Where project memory lives. A config dir that mirrors ~/.claude (its settings.json resolves to the same file as
+// ~/.claude/settings.json) uses ~/.claude's memory, so two Claude accounts on one machine share one memory per project.
+// Any other config dir keeps its own memory. Fails safe to the config dir.
+export function memoryRoot(cfg = configDir(), home = os.homedir()) {
+  const main = path.join(home, ".claude")
+  try {
+    if (path.resolve(cfg) === path.resolve(main)) return cfg
+    if (realpathSync(path.join(cfg, "settings.json")) === realpathSync(path.join(main, "settings.json"))) return main
+  } catch {}
+  return cfg
+}
+
 // The Claude Code memory OpenCode does not load: the rules above, how to write a memory, and MEMORY.md.
 export function memory(directory) {
   const cfg = configDir()
   const claudeMd = read(path.join(cfg, "CLAUDE.md")) ?? read(path.join(os.homedir(), ".claude", "CLAUDE.md")) ?? ""
-  const dir = path.join(cfg, "projects", slug(directory), "memory")
+  const dir = path.join(memoryRoot(cfg), "projects", slug(directory), "memory")
   const parts = [sections(claudeMd, RULES)]
   parts.push(
     `# Memory\n\nYour persistent memory dir is ${dir}${path.sep}. Save one fact per file there. Each file has frontmatter: ` +
