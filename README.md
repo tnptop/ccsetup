@@ -62,10 +62,22 @@ the `autoMode` block of `settings.json` (machine-specific; on the 2026 work Mac 
 - On the other machine: `git pull`, then `./install.sh`. Files it overwrites are backed up under `~/.claude/backups/ccsetup-<timestamp>/`.
 - A full `./install.sh` overwrites this machine's local deviations (backups land under `~/.claude/backups/ccsetup-<timestamp>/`), so after `git pull`, prefer copying single files by hand when this machine has intentional deviations.
 - `./install.sh --rollback` restores the newest backup.
-- `npx skills update` (in `~`) updates the third-party skills; then `sync` and commit.
+- `./install.sh` also prunes skills that the repo dropped. A skill is pruned when the old `~/.agents/.skill-lock.json` lists it, the repo lock does not, and `dot-agents/skills/` has no folder for it. Install moves its folder to `~/.claude/backups/ccsetup-<timestamp>/.agents/skills-removed/` and removes its `~/.claude/skills/` link. Skills that only this machine has are not in the lock, so install never touches them. `./install.sh --check` prints a `PRUNE` line for each skill that install would prune. Test with `bash install.test.sh`.
 
 `settings.json` is special: the `autoMode` block is machine-specific. `sync` strips it,
 `install` keeps whatever the machine already has.
+
+### Updating third-party skills
+
+Do not run `npx skills` in your real `~` and then `sync`. `sync` would copy the skills that only this machine has into the repo. Use a scratch home instead:
+
+1. Make a scratch dir. Fill it from main: `git archive origin/main dot-agents | tar -x -C <scratch>`. Then move `dot-agents/skills` to `<scratch>/.agents/skills`, and `dot-agents/.skill-lock.json` to `<scratch>/.agents/.skill-lock.json`.
+2. Run `HOME=<scratch> npx skills update -g -y` (or `add` or `remove`, with `-g -y`).
+3. Read the skills.sh audit flags in the output. Read the diff of each changed skill.
+4. On a new branch from main, copy the result into the repo: `rsync -a --delete <scratch>/.agents/skills/ dot-agents/skills/` and copy the lock to `dot-agents/.skill-lock.json`.
+5. Open a PR. After it merges, run `./install.sh` on each machine. Install prunes the skills that the lock dropped.
+
+When a newer upstream skill replaces an older one, keep the newer one and remove the older one. Do this even when the older one is turned off. Also remove its `skillOverrides` entry in `claude/settings.json` and its name in `SKIP_SKILLS` in `install.sh`.
 
 ## Machine branches
 

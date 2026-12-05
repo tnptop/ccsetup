@@ -31,7 +31,7 @@ BACKUP="$BACKUP_ROOT/ccsetup-$(date +%Y%m%d-%H%M%S)"
 EXCLUDES=(--exclude .DS_Store --exclude '*.bak' --exclude .claude-plugin/types --exclude tsconfig.json)
 
 # Skills present in dot-agents/skills that get NO ~/.claude/skills entry.
-SKIP_SKILLS="critique-plan-implementation microsoft-foundry to-issues to-prd"
+SKIP_SKILLS="critique-plan-implementation microsoft-foundry"
 
 DRY=0; MODE="install"; ROLLBACK_DIR=""; PROMOTE_ARGS=()
 while [ $# -gt 0 ]; do
@@ -320,6 +320,44 @@ promote_resolve() {
   esac
 }
 
+# skill_link_ours <name>: true when ~/.claude/skills/<name> is the link link_skills makes
+skill_link_ours() {
+  [ -L "$CLAUDE/skills/$1" ] && [ "$(readlink "$CLAUDE/skills/$1" | sed 's:/*$::')" = "../../.agents/skills/$1" ]
+}
+
+# Skills the home lock lists but the repo dropped: no key in the repo lock and no
+# folder in dot-agents/skills. Read the home lock before install overwrites it.
+# Home-only skills (not in the home lock) never match. Prints one name per line.
+dropped_skills() {
+  local home_names repo_names n
+  home_names=$(jq -r '.skills // {} | keys[]' "$AGENTS/.skill-lock.json" 2>/dev/null) || return 0
+  repo_names=$(jq -r '.skills // {} | keys[]' "$REPO/dot-agents/.skill-lock.json" 2>/dev/null) || return 0
+  while IFS= read -r n; do
+    case "$n" in ""|.*|*[!A-Za-z0-9._-]*) continue ;; esac   # a plain folder name only
+    if printf '%s\n' "$repo_names" | grep -qxF -- "$n"; then continue; fi
+    [ -d "$REPO/dot-agents/skills/$n" ] && continue
+    { [ -e "$AGENTS/skills/$n" ] || [ -L "$AGENTS/skills/$n" ] || skill_link_ours "$n"; } || continue
+    echo "$n"
+  done <<< "$home_names"
+}
+
+# Move each dropped skill into the backup (never delete) and remove its link.
+prune_skills() {
+  local n src bak
+  for n in $(dropped_skills); do
+    src="$AGENTS/skills/$n"; bak="$BACKUP/.agents/skills-removed/$n"
+    if [ -e "$src" ] || [ -L "$src" ]; then
+      log "  prune $src -> $bak"
+      run mkdir -p "$(dirname "$bak")"
+      run mv "$src" "$bak"
+    fi
+    if skill_link_ours "$n"; then
+      log "  unlink $CLAUDE/skills/$n"
+      run rm "$CLAUDE/skills/$n"
+    fi
+  done
+}
+
 # ~/.claude/skills/<name> -> ../../.agents/skills/<name> (relative, inside $HOME)
 link_skills() {
   local d n dst
@@ -327,7 +365,7 @@ link_skills() {
     n=$(basename "$d")
     case " $SKIP_SKILLS " in *" $n "*) continue ;; esac
     dst="$CLAUDE/skills/$n"
-    if [ -L "$dst" ] && [ "$(readlink "$dst" | sed 's:/*$::')" = "../../.agents/skills/$n" ]; then continue; fi
+    if skill_link_ours "$n"; then continue; fi
     if [ -e "$dst" ] || [ -L "$dst" ]; then
       log "  back $dst -> $BACKUP${dst#"$HOME"}"
       run mkdir -p "$BACKUP/.claude/skills"
@@ -371,6 +409,7 @@ restore_tree() {
   local dir="$1" e rel dst
   for e in "$dir"/* "$dir"/.[!.]*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
+    [ "$e" = "$ROLLBACK_DIR/.agents/skills-removed" ] && continue   # restore_pruned_skills owns it
     rel="${e#"$ROLLBACK_DIR"}"; dst="$HOME$rel"
     if [ -L "$dst" ]; then
       log "  unlink $dst"; run rm "$dst"
@@ -385,10 +424,33 @@ restore_tree() {
   done
 }
 
+# Put pruned skills back at ~/.agents/skills/<name> (not skills-removed) and relink them.
+restore_pruned_skills() {
+  local e n
+  for e in "$ROLLBACK_DIR/.agents/skills-removed"/*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    n=$(basename "$e")
+    if [ -e "$AGENTS/skills/$n" ] || [ -L "$AGENTS/skills/$n" ]; then
+      log "  skip $AGENTS/skills/$n (exists; backup kept)"; continue
+    fi
+    log "  restore $AGENTS/skills/$n"
+    run mkdir -p "$AGENTS/skills"; run mv "$e" "$AGENTS/skills/$n"
+    case " $SKIP_SKILLS " in *" $n "*) continue ;; esac
+    if [ ! -e "$CLAUDE/skills/$n" ] && [ ! -L "$CLAUDE/skills/$n" ]; then
+      log "  link $CLAUDE/skills/$n -> ../../.agents/skills/$n"
+      run mkdir -p "$CLAUDE/skills"; run ln -s "../../.agents/skills/$n" "$CLAUDE/skills/$n"
+    fi
+  done
+}
+
+# Sourced (by install.test.sh): define the functions only, run nothing.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
 case "$MODE" in
   install)
     log "preflight"; preflight
     log "installing repo -> \$HOME (backups: $BACKUP)"
+    log "skill prune"; prune_skills   # before the repo lock overwrites the home lock
     while IFS='|' read -r src dst; do
       case "$src" in
         claude/settings.json) install_settings ;;
@@ -448,6 +510,7 @@ case "$MODE" in
       elif [ -e "$dst" ]; then log "  DIFF    $dst (repo $(newest "$REPO/$src"), home $(newest "$dst"))"
       else log "  MISSING $dst"; fi
     done < <(pairs)
+    for n in $(dropped_skills); do log "  PRUNE   $AGENTS/skills/$n (dropped from the repo lock)"; done
     ;;
   opencode)
     # The guardrail plugin blocks every checked call without jq, so stop here instead.
@@ -479,6 +542,7 @@ case "$MODE" in
     [ -n "$ROLLBACK_DIR" ] && [ -d "$ROLLBACK_DIR" ] || { log "no backup dir found"; exit 1; }
     ROLLBACK_DIR="$(cd "$ROLLBACK_DIR" && pwd)"
     log "rolling back from $ROLLBACK_DIR"
+    restore_pruned_skills
     restore_tree "$ROLLBACK_DIR"
     log "done. Leftover (should be empty):"; find "$ROLLBACK_DIR" -mindepth 1 | head
     ;;
