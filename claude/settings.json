@@ -129,6 +129,11 @@
             "type": "command",
             "command": "~/.claude/hooks/task-anchor.sh last",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/session-title.sh",
+            "timeout": 10
           }
         ]
       }
