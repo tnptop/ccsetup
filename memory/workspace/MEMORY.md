@@ -19,3 +19,4 @@
 - [Personal Windows Claude setup](personal-windows-claude-setup.md) — replicated 2026-07-23, done; skills truly live in ~/.agents/skills (tar -h for future syncs)
 - [Project detection via Claude sessions](project-detection-via-claude-sessions.md) — feedback: session cwds are ground truth for project leaves, never depth heuristics
 - [Task anchor v2](task-anchor-v2.md) — multi-session anchors shipped 2026-08-22; index + per-task files, 4h lease, /claim-task, /park v2; v1 projects migrate on first /claim-task
+- [Terminal and font preferences](terminal-and-font-preferences.md) — Ghostty + zsh/antidote + starship; Monaspace Argon, narrow fonts rejected
