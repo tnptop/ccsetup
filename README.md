@@ -14,7 +14,7 @@ commit, and push.
 | `shared/AGENTS.md` | `~/.claude/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md` | Rules for every tool. `sync` and `promote` read only the `~/.claude` copy |
 | `claude/CLAUDE.md` | `~/.claude/CLAUDE.md` | Imports `AGENTS.md`, then adds the rules only Claude Code can follow |
 | `claude/settings.json` | `~/.claude/settings.json` | Machine-specific `autoMode.environment` is stripped |
-| `claude/hooks/` | `~/.claude/hooks/` | All hooks need `jq`. `token-limit-exclude` is the machine overlay for `token-limit.sh`; per-repo rules go in `<repo>/.claude/token-limit-exclude`. |
+| `claude/hooks/` | `~/.claude/hooks/` | All hooks need `jq`. `token-limit-exclude` is the machine overlay for `token-limit.sh`; per-repo rules go in `<repo>/.claude/token-limit-exclude`. `session-title.sh` names the session once: from the claimed task, else from the first prompt that is not a `/` command. |
 | `claude/statusline-command.sh` | `~/.claude/statusline-command.sh` | Needs `jq` |
 | `claude/mods/anchor-band` | `~/.claude/mods/anchor-band` | Desktop app band that shows the folder and task anchor from `statusline-command.sh`. Hidden in the terminal. Loaded through `CLAUDE_CODE_PLUGIN_DIRS` in `settings.json` |
 | `claude/agents/*.md` | `~/.claude/agents/*.md` | All agents are copied |
