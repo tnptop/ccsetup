@@ -15,7 +15,6 @@
   "skillOverrides": {
     "ask-matt": "off",
     "claude-handoff": "off",
-    "decision-mapping": "off",
     "design-an-interface": "off",
     "diagnosing-bugs": "off",
     "domain-modeling": "off",
@@ -30,7 +29,6 @@
     "request-refactor-plan": "off",
     "research": "off",
     "resolving-merge-conflicts": "off",
-    "review": "off",
     "scaffold-exercises": "off",
     "setup-pre-commit": "off",
     "tdd": "off",
@@ -39,7 +37,6 @@
     "wizard": "off",
     "writing-beats": "off",
     "writing-fragments": "off",
-    "writing-great-skills": "off",
     "writing-shape": "off",
     "to-spec": "off",
     "to-tickets": "off",

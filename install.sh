@@ -31,7 +31,7 @@ BACKUP="$BACKUP_ROOT/ccsetup-$(date +%Y%m%d-%H%M%S)"
 EXCLUDES=(--exclude .DS_Store --exclude '*.bak' --exclude .claude-plugin/types --exclude tsconfig.json)
 
 # Skills present in dot-agents/skills that get NO ~/.claude/skills entry.
-SKIP_SKILLS="critique-plan-implementation microsoft-foundry to-issues to-prd"
+SKIP_SKILLS="critique-plan-implementation microsoft-foundry"
 
 DRY=0; MODE="install"; ROLLBACK_DIR=""; PROMOTE_ARGS=()
 while [ $# -gt 0 ]; do
