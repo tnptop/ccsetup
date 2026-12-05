@@ -35,9 +35,9 @@ LANE_TS="${LANE_TS:-$HOME/.claude/hooks/lanes/lane.ts}"
 
 # Lanes off (omp until its port, or no node): the old /park flavors.
 OWNED_INSTRUCTION='Compare this prompt against the anchor. If it diverges, say so in one line and ask: park it or switch the anchor? When the user declares a new task: read ~/.claude/skills/park/SKILL.md and run its switch flavor. When the task finishes: read ~/.claude/skills/park/SKILL.md and run its closed flavor (close ritual, delete task file, drop INDEX row). Never rewrite the STATE line to CLOSED by hand and never leave a task file whose line 1 says CLOSED.'
-# Lanes on: no /park next, /park or /park switch (design section 3); /clear
+# Lanes on: no /park next or /park switch (design section 3); plain /park sets the task aside, and /clear
 # resets context and the lane comes back on its own.
-LANE_INSTRUCTION='Compare this prompt against the anchor. If it diverges, say so in one line and ask: stay on this lane, or take the other task to its own window (/claim-task there)? For context, tell the user to type /clear; this lane comes back on its own. When the task finishes: read ~/.claude/skills/park/SKILL.md and run its closed flavor (close ritual, delete task file, drop INDEX row). Never rewrite the STATE line to CLOSED by hand and never leave a task file whose line 1 says CLOSED.'
+LANE_INSTRUCTION='Compare this prompt against the anchor. If it diverges, say so in one line and ask: stay on this lane, or take the other task to its own window (/claim-task there)? For context, tell the user to type /clear; this lane comes back on its own. To set this task aside and take another in this window, tell the user to type /park, then /clear, then /claim-task. When the task finishes: read ~/.claude/skills/park/SKILL.md and run its closed flavor (close ritual, delete task file, drop INDEX row). Never rewrite the STATE line to CLOSED by hand and never leave a task file whose line 1 says CLOSED.'
 SESSION_LINE="session_id: ${session_id} (use this exact value as owner: when /claim-task writes a claim; do not derive it from transcript files)"
 UNOWNED_INSTRUCTION='No claimed task in this session. If the request matches a claimed row with a live lease: stop and ask the user (continue in that session, or steal). If it matches a free or stale row: run /claim-task <slug>. If it matches nothing: run /claim-task new "<task text>". If unsure, run /claim-task with no argument.'
 
@@ -249,12 +249,14 @@ owned_task() {
   done
 }
 
-# Log this session's transcript in lane $1, once (lane.ts add).
+# Log this transcript in lane $1, once per file (lane.ts add; OpenCode: a
+# session can have more than one).
 lane_add() {
+  local s=${transcript_path##*[/\\]}
   [ -n "$session_id" ] && [ -n "$transcript_path" ] || return 0
-  grep -q "^${session_id}	" "$lanes_dir/$1/log" 2>/dev/null && return 0
+  grep -q "^${s%.jsonl}	" "$lanes_dir/$1/log" 2>/dev/null && return 0
   mkdir -p "$lanes_dir"
-  node "$LANE_TS" add "$cwd" "$1" "$session_id" "$transcript_path" >/dev/null 2>&1
+  node "$LANE_TS" add "$cwd" "$1" "${s%.jsonl}" "$transcript_path" >/dev/null 2>&1
 }
 
 # Stop (owned claim): refresh the lease pid, keep the last exchange (from the
