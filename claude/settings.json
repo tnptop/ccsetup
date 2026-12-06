@@ -289,5 +289,10 @@
     "claude-fable-5-2": {
       "effortLevel": "high"
     }
-  }
+  },
+  "deniedMcpServers": [
+    {
+      "serverName": "claude.ai Atlassian Rovo"
+    }
+  ]
 }
