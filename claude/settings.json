@@ -105,6 +105,16 @@
             "command": "~/.claude/hooks/token-limit.sh"
           }
         ]
+      },
+      {
+        "matcher": "mcp__atlassian__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.config/atlassian-scope-guard/claude-hook.mjs\" || exit 2",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -212,6 +222,16 @@
             "type": "command",
             "command": "~/.claude/hooks/task-anchor.sh ctx",
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__atlassian__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.config/atlassian-scope-guard/claude-hook.mjs\" || exit 2",
+            "timeout": 10
           }
         ]
       }
