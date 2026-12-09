@@ -20,7 +20,7 @@ function parse(file) {
 const models = {
   "claude-implementer-opus.md": "claude-agent/opus#high",
   "claude-implementer.md": "claude-agent/sonnet",
-  "deep-rational-thinker-codex.md": "claude-agent/sonnet",
+  "deep-rational-thinker-gemini.md": "claude-agent/sonnet",
   "deep-rational-thinker.md": "claude-agent/opus#high",
   "efficient-worker.md": "claude-agent/sonnet",
   "jack-of-all-trades.md": "claude-agent/sonnet",
@@ -41,13 +41,22 @@ for (const name of names("opencode/agents")) {
 }
 
 // A shell allow rule here would come after the global rules and override the ask on git push.
-const bridge = parse("opencode/agents/deep-rational-thinker-codex.md").frontmatter
-assert.ok(!/action: (shell|"?\*"?)\s/.test(bridge), "codex bridge: must not set shell or wildcard rules")
+const bridge = parse("opencode/agents/deep-rational-thinker-gemini.md").frontmatter
+assert.ok(!/action: (shell|"?\*"?)\s/.test(bridge), "gemini bridge: must not set shell or wildcard rules")
 assert.match(bridge, /action: edit\n\s+resource: "\*"\n\s+effect: deny/)
 
-const codex = parse("opencode/agents/deep-rational-thinker-codex.md")
-assert.match(codex.value("description"), /do not retry it/)
-assert.match(codex.body, /UNREACHABLE: \$PROVIDER/)
+const gemini = parse("opencode/agents/deep-rational-thinker-gemini.md")
+assert.match(gemini.value("description"), /do not retry it/)
+assert.match(gemini.body, /`GEMINI UNAVAILABLE: <reason>`/)
+// Only the exact write_file(*) form blocks writes; the string must stay byte-identical.
+assert.ok(gemini.body.includes(`RO='{"permissions":{"allow":["read_file(*)"],"deny":["write_file(*)","command(*)"]}}'`), "gemini bridge: read-only settings string")
+// Every agy command line passes the read-only settings and never a forbidden flag.
+const agyLines = gemini.body.split("\n").filter((line) => /"\$AGY" --(model|conversation)/.test(line))
+assert.equal(agyLines.length, 2, "gemini bridge: one run and one resume command")
+for (const line of agyLines) assert.match(line, /--model gemini-4-neon-high/)
+const commands = gemini.body.match(/```bash\n[\s\S]*?```/g).join("\n")
+assert.equal((commands.match(/--settings "\$RO"/g) || []).length, 2, "gemini bridge: run and resume pass --settings")
+assert.doesNotMatch(commands, /--sandbox|--mode\b|--dangerously-skip-permissions|--add-dir/)
 
 const config = JSON.parse(read("opencode/opencode.json"))
 assert.equal(config.model, "claude-agent/opus")

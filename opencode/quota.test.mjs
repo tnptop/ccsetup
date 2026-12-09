@@ -1,32 +1,30 @@
 // Run with: node opencode/quota.test.mjs
-// No real network, keychain or auth file: fetch, execFile and readFile are all injected.
+// No real network, keychain, auth file or agy: fetch, execFile and readFile are all injected.
 // Groups 1-4 here; the poller, formatting and privacy groups are in quota-display.test.mjs.
 import assert from "node:assert/strict"
 import path from "node:path"
 import {
   claudeConfigDir,
+  AGY_TIMEOUT_MS,
   fetchClaude,
-  fetchCodex,
-  jwtExp,
+  fetchGemini,
   keychainService,
   mapClaude,
-  mapCodex,
+  mapGemini,
   readClaudeToken,
-  readCodexToken,
 } from "./plugins/ccsetup-anchor/quota.js"
 import {
   HOUR,
   NOW,
   claudeBody,
+  agyLocal,
+  agyRunner,
   claudeOpts,
-  codexAuth,
-  codexBody,
-  codexFile,
-  codexOpts,
   fetcher,
   files,
+  geminiBody,
+  geminiOpts,
   iso,
-  jwt,
   keychainJson,
   noFiles,
   now,
@@ -84,18 +82,6 @@ assert.deepEqual(await readClaudeToken({ platform: "darwin", env: {}, home: "/h"
   status: "no-auth",
 })
 
-// Codex token: $CODEX_HOME/auth.json, default ~/.codex/auth.json.
-const codexOk = await readCodexToken({ env: {}, home: "/h", readFile: files({ [codexFile]: codexAuth() }), now })
-assert.equal(codexOk.status, "ok")
-assert.equal(codexOk.accountId, "fake-account")
-assert.equal(
-  (await readCodexToken({ env: { CODEX_HOME: "/ch" }, home: "/h", readFile: files({ [path.join("/ch", "auth.json")]: codexAuth() }), now }))
-    .status,
-  "ok",
-)
-assert.equal(jwtExp(jwt({ exp: 42 })), 42)
-assert.equal(jwtExp("not-a-jwt"), undefined)
-
 console.log("group 1 (config dir, keychain, tokens) passed")
 
 // 2. Claude mapping from the cleaned fixture.
@@ -130,25 +116,37 @@ assert.deepEqual(
   ["m1"],
 )
 
-// 3. Codex mapping from the cleaned fixture.
-const codexWindows = mapCodex(codexBody(), NOW)
+// 3. Gemini mapping from the cleaned fixture: only the "Gemini Models" group, 5h then 7d.
+const geminiWindows = mapGemini(geminiBody(), NOW)
 assert.deepEqual(
-  codexWindows.map((w) => [w.label, w.usedPct, w.idle]),
+  geminiWindows.map((w) => [w.label, w.usedPct, w.idle, w.scoped]),
   [
-    ["5h", 12, false],
-    ["7d", 0, false],
+    ["5h", 12, false, false],
+    ["7d", 3, false, false],
   ],
 )
-assert.equal(codexWindows[0].resetsAt.getTime(), NOW + HOUR)
-// Idle: reset_after_seconds equals the window length and nothing is used.
-const idle = mapCodex(codexBody({ used_percent: 0, reset_after_seconds: 18000 }), NOW)
-assert.equal(idle[0].idle, true)
-assert.equal(mapCodex(codexBody({ used_percent: 3, reset_after_seconds: 18000 }), NOW)[0].idle, false)
-// Other window lengths become <n>h; reset_after_seconds is the fallback for reset_at.
-const odd = mapCodex(codexBody({ limit_window_seconds: 7200, reset_at: undefined, reset_after_seconds: 60 }), NOW)
-assert.equal(odd[0].label, "2h")
-assert.equal(odd[0].resetsAt.getTime(), NOW + 60000)
-assert.equal(mapCodex({}), null)
+assert.equal(geminiWindows[0].resetsAt.getTime(), NOW + HOUR)
+// reset_time can be missing: no reset shown. Used but missing is not idle.
+const noReset = mapGemini(geminiBody({ reset_time: undefined }), NOW)
+assert.deepEqual([noReset[0].resetsAt, noReset[0].idle], [null, false])
+// Idle: nothing used and the window has not started (no reset, or a full window away).
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 1, reset_time: undefined }), NOW)[0].idle, true)
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 1, reset_time: iso(NOW + 5 * HOUR) }), NOW)[0].idle, true)
+assert.equal(mapGemini(geminiBody({}, { remaining_fraction: 1, reset_time: iso(NOW + 168 * HOUR - 30000) }), NOW)[1].idle, true)
+// Nothing used but the window started an hour ago: not idle, 0%.
+const started = mapGemini(geminiBody({ remaining_fraction: 1, reset_time: iso(NOW + 4 * HOUR) }), NOW)[0]
+assert.deepEqual([started.idle, started.usedPct], [false, 0])
+// Used up, and a tiny remainder that still rounds to 100%.
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 0 }), NOW)[0].usedPct, 100)
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 0.004 }), NOW)[0].usedPct, 100)
+// A bucket with no number is skipped; no usable bucket, or no Gemini group, is null.
+assert.deepEqual(mapGemini(geminiBody({ remaining_fraction: "x" }), NOW).map((w) => w.label), ["7d"])
+assert.equal(mapGemini(geminiBody({ remaining_fraction: null }, { remaining_fraction: null }), NOW), null)
+const otherOnly = geminiBody()
+otherOnly.command.data.groups.shift()
+assert.equal(mapGemini(otherOnly, NOW), null)
+assert.equal(mapGemini({}), null)
+assert.equal(mapGemini(undefined), null)
 
 console.log("groups 2-3 (mapping) passed")
 
@@ -165,29 +163,45 @@ assert.equal(claudeCalls[0].init.headers.Authorization, "Bearer FAKE-CLAUDE-TOKE
 assert.equal(claudeCalls[0].init.headers["anthropic-beta"], "oauth-2025-04-20")
 assert.ok(claudeCalls[0].init.signal instanceof AbortSignal)
 
-const codexCalls = []
-const codexRec = await fetchCodex(codexOpts({ fetch: fetcher(200, codexBody(), codexCalls) }))
-assert.equal(codexRec.status, "ok")
-assert.deepEqual(codexRec.windows.map((w) => w.label), ["5h", "7d"])
-assert.equal(codexCalls[0].url, "https://chatgpt.com/backend-api/wham/usage")
-assert.equal(codexCalls[0].init.headers["ChatGPT-Account-Id"], "fake-account")
-assert.ok(codexCalls[0].init.signal instanceof AbortSignal)
+// Gemini: execFile "agy usage --json" with no shell and a 15 s timeout; no fetch at all.
+const agyCalls = []
+const noFetch = async () => assert.fail("gemini must not fetch")
+const geminiRec = await fetchGemini(geminiOpts({ run: agyRunner({ agy: JSON.stringify(geminiBody()) }, agyCalls), fetch: noFetch }))
+assert.equal(geminiRec.provider, "gemini")
+assert.equal(geminiRec.status, "ok")
+assert.deepEqual(geminiRec.windows.map((w) => w.label), ["5h", "7d"])
+assert.equal(geminiRec.fetchedAt.getTime(), NOW)
+assert.deepEqual(agyCalls, [{ cmd: "agy", args: ["usage", "--json"], opts: { timeout: AGY_TIMEOUT_MS } }])
+assert.equal(AGY_TIMEOUT_MS, 15000)
+// agy not on PATH: ~/.local/bin/agy is tried next. Neither: no-auth (the row hides).
+const localCalls = []
+const localRec = await fetchGemini(geminiOpts({ run: agyRunner({ [agyLocal]: JSON.stringify(geminiBody()) }, localCalls) }))
+assert.equal(localRec.status, "ok")
+assert.deepEqual(localCalls.map((c) => c.cmd), ["agy", agyLocal])
+assert.equal((await fetchGemini(geminiOpts({ run: agyRunner({}) }))).status, "no-auth")
+// Timeout and a non-zero exit back off; neither keeps stderr.
+const gTimeout = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { killed: true, signal: "SIGTERM" } }) }))
+assert.deepEqual([gTimeout.status, gTimeout.error, gTimeout.backoff], ["error", "timeout", true])
+const gExit = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { code: 1 } }) }))
+assert.deepEqual([gExit.status, gExit.error, gExit.backoff], ["error", "exit 1", true])
+// A status other than SUCCESS (for example signed out) backs off; output that is not JSON does not.
+const gStatus = await fetchGemini(geminiOpts({ run: agyRunner({ agy: JSON.stringify({ status: "ERROR", error: "FAKE detail" }) }) }))
+assert.deepEqual([gStatus.status, gStatus.error, gStatus.backoff], ["error", "agy error", true])
+const gText = await fetchGemini(geminiOpts({ run: agyRunner({ agy: "not json" }) }))
+assert.deepEqual([gText.error, gText.backoff], ["bad response", false])
+assert.equal((await fetchGemini(geminiOpts({ run: agyRunner({ agy: JSON.stringify({ status: "SUCCESS" }) }) }))).error, "bad response")
+// A run function that throws still gives a record.
+assert.equal((await fetchGemini(geminiOpts({ run: () => { throw new Error("spawn") } }))).error, "failed")
 
 // Expired token: no request is made.
 const noCall = async () => assert.fail("must not fetch")
 const expiredKey = JSON.stringify({ claudeAiOauth: { accessToken: "FAKE-CLAUDE-TOKEN", expiresAt: NOW - 1 } })
 assert.equal((await fetchClaude(claudeOpts({ run: runner(expiredKey), fetch: noCall }))).status, "expired")
-const expiredCodex = files({ [codexFile]: codexAuth({ access_token: jwt({ exp: NOW / 1000 - 1 }) }) })
-assert.equal((await fetchCodex(codexOpts({ readFile: expiredCodex, fetch: noCall }))).status, "expired")
-// Missing auth file and API-key auth mode: no-auth.
-assert.equal((await fetchCodex(codexOpts({ readFile: noFiles, fetch: noCall }))).status, "no-auth")
-const apikey = files({ [codexFile]: JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "sk-fake", tokens: null }) })
-assert.equal((await fetchCodex(codexOpts({ readFile: apikey, fetch: noCall }))).status, "no-auth")
 assert.equal((await fetchClaude(claudeOpts({ run: runner(null), fetch: noCall }))).status, "no-auth")
 // HTTP 401: error, no backoff. HTTP 429: error with backoff.
 const r401 = await fetchClaude(claudeOpts({ fetch: fetcher(401, { error: "secret body" }) }))
 assert.deepEqual([r401.status, r401.error, r401.backoff], ["error", "HTTP 401", false])
-const r429 = await fetchCodex(codexOpts({ fetch: fetcher(429, {}) }))
+const r429 = await fetchClaude(claudeOpts({ fetch: fetcher(429, {}) }))
 assert.deepEqual([r429.status, r429.error, r429.backoff], ["error", "HTTP 429", true])
 // Timeout and network errors back off too.
 const timeoutFetch = async () => {
@@ -195,14 +209,15 @@ const timeoutFetch = async () => {
 }
 const rTimeout = await fetchClaude(claudeOpts({ fetch: timeoutFetch }))
 assert.deepEqual([rTimeout.status, rTimeout.error, rTimeout.backoff], ["error", "timeout", true])
-const rNet = await fetchCodex(codexOpts({ fetch: async () => { throw new TypeError("fetch failed") } }))
+const rNet = await fetchClaude(claudeOpts({ fetch: async () => { throw new TypeError("fetch failed") } }))
 assert.deepEqual([rNet.error, rNet.backoff], ["network", true])
 // A body that is not JSON, or has no usage fields.
 const badJson = async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("x") } })
 assert.equal((await fetchClaude(claudeOpts({ fetch: badJson }))).error, "bad response")
-assert.equal((await fetchCodex(codexOpts({ fetch: fetcher(200, { nothing: 1 }) }))).error, "bad response")
+assert.equal((await fetchClaude(claudeOpts({ fetch: fetcher(200, { nothing: 1 }) }))).error, "bad response")
 // The record keeps no body field.
 assert.deepEqual(Object.keys(claudeOk).sort(), ["fetchedAt", "provider", "status", "windows"])
+assert.deepEqual(Object.keys(geminiRec).sort(), ["fetchedAt", "provider", "status", "windows"])
 
 console.log("group 4 (status) passed")
 
