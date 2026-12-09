@@ -107,6 +107,34 @@ for now in 1000 1100 1300; do OMR_NOW=$now run; done
 t "3rd failed attempt: exit 1" test "$RC" = 1
 t "ERROR reconnect keeps failing, with hint" grep -q 'level=ERROR message="reconnect keeps failing" server="a".*attempts="3".*hint=' "$LOG"
 t "status says error" grep -qx 'result=error' "$STATUS"
+t "status names the failing server and folder" grep -qx 'failing=a in /work/proj' "$STATUS"
+
+# --- between retries: still error, no new ERROR line; one notification per incident ---
+# Backoff after the 3rd attempt (t=1300) is 240 s, so 1400 is a skipped run and 1540 the 4th try.
+setup notify; mcp a:failed; export OMR_ERROR_AFTER=3 OMR_NOTIFY=1
+mkdir -p "$HOME/.opencode/bin"   # the script puts this first on PATH: a fake osascript
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$C/notes" > "$HOME/.opencode/bin/osascript"; chmod +x "$HOME/.opencode/bin/osascript"
+for now in 1000 1100 1300 1400; do OMR_NOW=$now run; done
+t "skipped run while failing: exit 1" test "$RC" = 1
+t "skipped run while failing: status still error" grep -qx 'result=error' "$STATUS"
+t "skipped run while failing: failing= names the server" grep -qx 'failing=a in /work/proj' "$STATUS"
+t "skipped run while failing: detail names the server" grep -q '^detail=reconnect keeps failing: a in /work/proj' "$STATUS"
+t "skipped run: no new ERROR line" test "$(grep -c 'level=ERROR' "$LOG")" = 1
+OMR_NOW=1540 run; OMR_NOW=1600 run
+t "4th failed try logs a 2nd ERROR" test "$(grep -c 'level=ERROR' "$LOG")" = 2
+t "one notification for the whole incident" test "$(wc -l < "$C/notes" | tr -d ' ')" = 1
+echo a > "$FAKE/connect-ok"; OMR_NOW=5000 run
+t "server back: exit 0, result ok" test "$RC" = 0 -a -n "$(grep -x 'result=ok' "$STATUS")"
+t "server back: failing= is empty" grep -qx 'failing=' "$STATUS"
+rm "$FAKE/connect-ok"; mcp a:failed
+for now in 6000 6100 6300; do OMR_NOW=$now run; done
+t "new incident after recovery notifies again" test "$(wc -l < "$C/notes" | tr -d ' ')" = 2
+
+# --- a folder opencode no longer loads does not keep the result at error ---
+setup evict; mcp a:failed; export OMR_NOTIFY=0
+for now in 1000 1100 1300; do OMR_NOW=$now run; done
+echo '[]' > "$FAKE/locations.json"; OMR_NOW=1400 run
+t "folder unloaded: exit 0, result ok" test "$RC" = 0 -a -n "$(grep -x 'result=ok' "$STATUS")"
 unset OMR_ERROR_AFTER
 
 # --- needs sign-in after connect: ERROR naming the human step ---

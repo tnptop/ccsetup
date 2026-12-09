@@ -32,6 +32,7 @@ export PATH="$HOME/.opencode/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/b
 GONE_HINT="opencode changed or removed this API. Check whether anomalyco/opencode#52237 is fixed in the installed version; if so, remove this watcher (ccsetup install.sh pairs + LaunchAgent), else update mcp-reconnect.sh to the new endpoint."
 
 ERRORS=0; WARNS=0; RECONNECTED=0; RESULT=ok; DETAIL=""
+FAILING=""   # "server in dir; ..." for servers past ERROR_AFTER tries, from this run's live list
 now() { echo "${OMR_NOW:-$(date +%s)}"; }
 
 # log LEVEL message [key=value ...]: one opencode-style line; every value is quoted.
@@ -55,11 +56,13 @@ write_status() {
     echo "result=$RESULT"
     echo "errors=$ERRORS warnings=$WARNS reconnected=$RECONNECTED"
     echo "detail=$DETAIL"
+    echo "failing=${FAILING%; }"
     echo "log=$LOG"
   } > "$tmp" && mv "$tmp" "$STATUS"
 }
 
-# notify: a macOS banner, only when the result turns into an error (not every minute).
+# notify: a macOS banner, only when the result turns into an error. A server that keeps
+# failing keeps result=error between retries, so one incident gives one banner.
 notify() {
   [ "${OMR_NOTIFY:-1}" = 1 ] || return 0
   [ "$PREV_RESULT" = error ] && return 0
@@ -184,7 +187,11 @@ while IFS= read -r dir; do
     case "$status" in
       connected) backoff_clear "$k" ;;
       failed)
-        backoff_due "$k" || continue
+        if ! backoff_due "$k"; then
+          # Waiting for the next try. Still failing, so keep the result at error (logged once, at the try).
+          [ "$(backoff_count "$k")" -ge "$ERROR_AFTER" ] && FAILING="$FAILING$name in $dir; "
+          continue
+        fi
         log INFO "reconnecting" server="$name" directory="$dir" error="$(printf '%s' "$LIST" | jq -r --arg n "$name" '.data[] | select(.name==$n) | .status.error // ""')"
         if api post "/api/experimental/mcp/$(uri "$name")/connect?$qs"; then
           attempted="$attempted$name"$'\n'
@@ -217,6 +224,7 @@ while IFS= read -r dir; do
       *)
         set -- $(backoff_fail "$k")   # sets $1 = attempts, $2 = next delay
         if [ "$1" -ge "$ERROR_AFTER" ]; then
+          FAILING="$FAILING$name in $dir; "
           error "reconnect keeps failing" server="$name" directory="$dir" attempts="$1" retry_in="${2}s" status="$st" error="$er" hint="not a sleep/DNS blip; check the server: opencode mcp list, tail ~/.local/share/opencode/log/opencode.log"
         else
           warn "reconnect failed, will retry" server="$name" directory="$dir" attempts="$1" retry_in="${2}s" status="$st" error="$er"
@@ -225,5 +233,10 @@ while IFS= read -r dir; do
   done <<< "$attempted"
 done <<< "$DIRS"
 
+if [ -n "$FAILING" ]; then
+  RESULT=error
+  # Name the servers in detail (and so in the banner), unless another error set its own detail.
+  case "$DETAIL" in ""|"reconnect keeps failing") DETAIL="reconnect keeps failing: ${FAILING%; }" ;; esac
+fi
 [ "$RESULT" = ok ] && [ "$RECONNECTED" -gt 0 ] && DETAIL="reconnected $RECONNECTED"
 finish
