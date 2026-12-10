@@ -48,6 +48,11 @@ assert.match(bridge, /action: edit\n\s+resource: "\*"\n\s+effect: deny/)
 const gemini = parse("opencode/agents/deep-rational-thinker-gemini.md")
 assert.match(gemini.value("description"), /do not retry it/)
 assert.match(gemini.body, /`GEMINI UNAVAILABLE: <reason>`/)
+// No agy conversation id means no answer: the bridge must not pass off its own analysis as Gemini's.
+assert.match(gemini.body, /instructions for Gemini, not for you/)
+assert.match(gemini.body, /`GEMINI UNAVAILABLE: agy was not run`/)
+// The Claude Code and OpenCode copies share one body.
+assert.equal(gemini.body.trim(), parse("claude/agents/deep-rational-thinker-gemini.md").body.trim(), "gemini bridge: bodies differ")
 // Only the exact write_file(*) form blocks writes; the string must stay byte-identical.
 assert.ok(gemini.body.includes(`RO='{"permissions":{"allow":["read_file(*)"],"deny":["write_file(*)","command(*)"]}}'`), "gemini bridge: read-only settings string")
 // Every agy command line passes the read-only settings and never a forbidden flag.
