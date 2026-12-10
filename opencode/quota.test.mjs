@@ -129,16 +129,58 @@ assert.equal(geminiWindows[0].resetsAt.getTime(), NOW + HOUR)
 // reset_time can be missing: no reset shown. Used but missing is not idle.
 const noReset = mapGemini(geminiBody({ reset_time: undefined }), NOW)
 assert.deepEqual([noReset[0].resetsAt, noReset[0].idle], [null, false])
-// Idle: nothing used and the window has not started (no reset, or a full window away).
+// Idle: nothing used and the window has not started (no reset, past/zero reset, or a full window away).
 assert.equal(mapGemini(geminiBody({ remaining_fraction: 1, reset_time: undefined }), NOW)[0].idle, true)
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 1, reset_time: iso(NOW - 60000) }), NOW)[0].idle, true)
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 1, reset_time: "0001-01-01T00:00:00Z" }), NOW)[0].idle, true)
 assert.equal(mapGemini(geminiBody({ remaining_fraction: 1, reset_time: iso(NOW + 5 * HOUR) }), NOW)[0].idle, true)
 assert.equal(mapGemini(geminiBody({}, { remaining_fraction: 1, reset_time: iso(NOW + 168 * HOUR - 30000) }), NOW)[1].idle, true)
+// Non-string reset_time is ignored rather than parsed as 1970.
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 0.5, reset_time: 0 }), NOW)[0].resetsAt, null)
+assert.equal(mapGemini(geminiBody({ remaining_fraction: 0.5, reset_time: false }), NOW)[0].resetsAt, null)
 // Nothing used but the window started an hour ago: not idle, 0%.
 const started = mapGemini(geminiBody({ remaining_fraction: 1, reset_time: iso(NOW + 4 * HOUR) }), NOW)[0]
 assert.deepEqual([started.idle, started.usedPct], [false, 0])
 // Used up, and a tiny remainder that still rounds to 100%.
 assert.equal(mapGemini(geminiBody({ remaining_fraction: 0 }), NOW)[0].usedPct, 100)
 assert.equal(mapGemini(geminiBody({ remaining_fraction: 0.004 }), NOW)[0].usedPct, 100)
+// A broken bucket or group does not hide a later valid one.
+const dupBucket = mapGemini(
+  {
+    command: {
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              { window: "5h", remaining_fraction: null },
+              { window: "5h", remaining_fraction: 0.8, reset_time: iso(NOW + HOUR) },
+            ],
+          },
+        ],
+      },
+    },
+  },
+  NOW,
+)
+assert.deepEqual(dupBucket, [{ label: "5h", usedPct: 20, resetsAt: new Date(NOW + HOUR), idle: false, scoped: false }])
+const dupGroup = mapGemini(
+  {
+    command: {
+      data: {
+        groups: [{ name: "Gemini Models" }, geminiBody().command.data.groups[0]],
+      },
+    },
+  },
+  NOW,
+)
+assert.deepEqual(
+  dupGroup.map((w) => [w.label, w.usedPct]),
+  [
+    ["5h", 12],
+    ["7d", 3],
+  ],
+)
 // A bucket with no number is skipped; no usable bucket, or no Gemini group, is null.
 assert.deepEqual(mapGemini(geminiBody({ remaining_fraction: "x" }), NOW).map((w) => w.label), ["7d"])
 assert.equal(mapGemini(geminiBody({ remaining_fraction: null }, { remaining_fraction: null }), NOW), null)

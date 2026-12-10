@@ -159,24 +159,26 @@ const IDLE_SLACK_MS = 2 * 60 * 1000
 
 // agy usage buckets of the "Gemini Models" group to windows: 5h -> 5h, weekly -> 7d. Other groups
 // (Claude and GPT models) and other windows are skipped. null when there is no usable bucket.
-// Idle when nothing is used and the window has not started: reset_time is missing, or it is a
-// full window away (agy then reports now + window, which moves on every call).
+// Idle when nothing is used and the window has not started: reset_time is missing, in the past, or
+// a full window away (agy then reports now + window, which moves on every call).
 export function mapGemini(body, now = Date.now()) {
   const groups = body?.command?.data?.groups
-  const group = Array.isArray(groups) ? groups.find((g) => g?.name === GEMINI_GROUP) : undefined
-  if (!Array.isArray(group?.buckets)) return null
+  const group = Array.isArray(groups) ? groups.find((g) => g?.name === GEMINI_GROUP && Array.isArray(g.buckets)) : undefined
+  if (!group) return null
   const windows = Object.entries(GEMINI_WINDOWS).flatMap(([key, [label, windowMs]]) => {
-    const b = group.buckets.find((x) => x?.window === key)
-    const left = b?.remaining_fraction
-    if (typeof left !== "number" || !Number.isFinite(left)) return []
-    const resetsAt = dateOf(b.reset_time)
+    const b = group.buckets.find(
+      (x) => x?.window === key && typeof x.remaining_fraction === "number" && Number.isFinite(x.remaining_fraction),
+    )
+    if (!b) return []
+    const left = b.remaining_fraction
+    const resetsAt = typeof b.reset_time === "string" ? dateOf(b.reset_time) : null
     const unused = left >= 1
     return [
       {
         label,
         usedPct: pct(Math.round((1 - left) * 100)),
         resetsAt,
-        idle: unused && (resetsAt === null || resetsAt.getTime() - now >= windowMs - IDLE_SLACK_MS),
+        idle: unused && (resetsAt === null || resetsAt.getTime() <= now || resetsAt.getTime() - now >= windowMs - IDLE_SLACK_MS),
         scoped: false,
       },
     ]
