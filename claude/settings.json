@@ -248,16 +248,9 @@
     "code-review@claude-plugins-official": false,
     "figma@claude-plugins-official": false,
     "frontend-design@claude-plugins-official": false,
-    "codex@openai-codex": true,
     "warp@claude-code-warp": false
   },
   "extraKnownMarketplaces": {
-    "openai-codex": {
-      "source": {
-        "source": "github",
-        "repo": "openai/codex-plugin-cc"
-      }
-    },
     "claude-code-warp": {
       "source": {
         "source": "github",

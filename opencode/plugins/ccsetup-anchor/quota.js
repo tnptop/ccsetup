@@ -1,5 +1,6 @@
 // Pure helpers for the sidebar Quota block (tui.jsx). No OpenCode imports, so node can test them.
-// Reads the Claude and Codex usage limits from their no-cost usage endpoints.
+// Reads the Claude usage limits from its no-cost usage endpoint, and the Gemini limits from
+// `agy usage --json` (the Antigravity CLI; it uses no quota and our code makes no request).
 // Rules: never refresh a token, never keep or show a response body, a token, an email or an
 // account ID. Errors are short reasons only ("HTTP 429", "timeout", "network").
 // Readers and adapters never throw: they return a record with a status.
@@ -10,8 +11,8 @@ import os from "node:os"
 import path from "node:path"
 
 export const CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
-export const CODEX_URL = "https://chatgpt.com/backend-api/wham/usage"
 export const TIMEOUT_MS = 5000
+export const AGY_TIMEOUT_MS = 15000 // agy usage takes about 4 s
 export const BASE_MS = 5 * 60 * 1000 // normal poll
 export const MAX_MS = 30 * 60 * 1000 // backoff ceiling
 export const EVENT_GAP_MS = 60 * 1000 // at most one event-driven poll per minute
@@ -95,33 +96,6 @@ export async function readClaudeToken(opts = {}) {
   }
 }
 
-// exp claim of a JWT in seconds, or undefined when it cannot be read.
-export function jwtExp(token) {
-  try {
-    const exp = JSON.parse(Buffer.from(String(token).split(".")[1], "base64url").toString("utf8"))?.exp
-    return typeof exp === "number" ? exp : undefined
-  } catch {
-    return undefined
-  }
-}
-
-// { status: "ok", token, accountId } | { status: "no-auth" } | { status: "expired" }. Never throws.
-// Needs auth_mode "chatgpt": an API key has no usage windows.
-export async function readCodexToken(opts = {}) {
-  const o = defaults(opts)
-  try {
-    const home = o.env.CODEX_HOME ? expandHome(o.env.CODEX_HOME, o.home) : path.join(o.home, ".codex")
-    const auth = await readJson(o.readFile, path.join(home, "auth.json"))
-    const token = auth?.tokens?.access_token
-    if (auth?.auth_mode !== "chatgpt" || !token) return { status: "no-auth" }
-    const exp = jwtExp(token)
-    if (exp !== undefined && exp * 1000 <= o.now()) return { status: "expired" }
-    return { status: "ok", token, accountId: auth.tokens.account_id }
-  } catch {
-    return { status: "no-auth" }
-  }
-}
-
 // GET with a 5 s timeout. { body } or { error, backoff }. The error never holds the thrown message.
 export async function getJson(fetchFn, url, headers) {
   let res
@@ -179,31 +153,37 @@ export function mapClaude(body) {
   return legacy.map(([label, w]) => window(label, w.utilization, w.resets_at))
 }
 
-const windowLabel = (seconds) =>
-  seconds === 18000 ? "5h" : seconds === 604800 ? "7d" : `${Math.round((Number(seconds) || 0) / 3600)}h`
+const GEMINI_GROUP = "Gemini Models"
+const GEMINI_WINDOWS = { "5h": ["5h", 5 * 3600 * 1000], weekly: ["7d", 7 * 24 * 3600 * 1000] }
+const IDLE_SLACK_MS = 2 * 60 * 1000
 
-// Codex rate_limit windows. Idle when reset_after_seconds equals the window length and 0% used:
-// no window has started yet. null when rate_limit is missing.
-export function mapCodex(body, now = Date.now()) {
-  const rl = body?.rate_limit
-  if (!rl || typeof rl !== "object") return null
-  return [rl.primary_window, rl.secondary_window]
-    .filter((w) => w && typeof w === "object")
-    .map((w) => {
-      const resetsAt =
-        typeof w.reset_at === "number"
-          ? new Date(w.reset_at * 1000)
-          : typeof w.reset_after_seconds === "number"
-            ? new Date(now + w.reset_after_seconds * 1000)
-            : null
-      return {
-        label: windowLabel(w.limit_window_seconds),
-        usedPct: pct(w.used_percent),
+// agy usage buckets of the "Gemini Models" group to windows: 5h -> 5h, weekly -> 7d. Other groups
+// (Claude and GPT models) and other windows are skipped. null when there is no usable bucket.
+// Idle when nothing is used and the window has not started: reset_time is missing, in the past, or
+// a full window away (agy then reports now + window, which moves on every call).
+export function mapGemini(body, now = Date.now()) {
+  const groups = body?.command?.data?.groups
+  const group = Array.isArray(groups) ? groups.find((g) => g?.name === GEMINI_GROUP && Array.isArray(g.buckets)) : undefined
+  if (!group) return null
+  const windows = Object.entries(GEMINI_WINDOWS).flatMap(([key, [label, windowMs]]) => {
+    const b = group.buckets.find(
+      (x) => x?.window === key && typeof x.remaining_fraction === "number" && Number.isFinite(x.remaining_fraction),
+    )
+    if (!b) return []
+    const left = b.remaining_fraction
+    const resetsAt = typeof b.reset_time === "string" ? dateOf(b.reset_time) : null
+    const unused = left >= 1
+    return [
+      {
+        label,
+        usedPct: pct(Math.round((1 - left) * 100)),
         resetsAt,
-        idle: w.reset_after_seconds === w.limit_window_seconds && pct(w.used_percent) === 0,
+        idle: unused && (resetsAt === null || resetsAt.getTime() <= now || resetsAt.getTime() - now >= windowMs - IDLE_SLACK_MS),
         scoped: false,
-      }
-    })
+      },
+    ]
+  })
+  return windows.length > 0 ? windows : null
 }
 
 // One adapter: read the token, call the endpoint, map the numbers. Never throws.
@@ -230,17 +210,47 @@ export const fetchClaude = (opts = {}) =>
     mapClaude,
   )
 
-export const fetchCodex = (opts = {}) =>
-  adapt(
-    "codex",
-    defaults(opts),
-    readCodexToken,
-    (cred) => [
-      CODEX_URL,
-      { Authorization: `Bearer ${cred.token}`, ...(cred.accountId ? { "ChatGPT-Account-Id": cred.accountId } : {}) },
-    ],
-    mapCodex,
-  )
+// execFile with no shell and a 15 s timeout. { stdout } or { error }. The error is a short code:
+// "missing" (ENOENT), "timeout", a signal name (crash or outside kill), "exit <n>", or "failed".
+// SIGTERM counts as timeout even without `killed`, in case a runtime (Bun) does not set it.
+// Never throws, never keeps stderr.
+const runAgy = (run, cmd) =>
+  new Promise((resolve) => {
+    try {
+      run(cmd, ["usage", "--json"], { timeout: AGY_TIMEOUT_MS }, (error, stdout) => {
+        if (!error) return resolve({ stdout: String(stdout ?? "") })
+        if (error.code === "ENOENT") return resolve({ error: "missing" })
+        if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ error: "failed" })
+        if (error.killed || error.signal === "SIGTERM") return resolve({ error: "timeout" })
+        if (error.signal) return resolve({ error: String(error.signal).slice(0, 12) })
+        resolve({ error: typeof error.code === "number" ? `exit ${error.code}` : "failed" })
+      })
+    } catch {
+      resolve({ error: "failed" })
+    }
+  })
+
+// Gemini limits from `agy usage --json`. The OpenCode process may not have ~/.local/bin on PATH,
+// so a missing "agy" retries ~/.local/bin/agy. No binary at all is "no-auth": the row hides, as for
+// a signed-out Claude. A timeout, a non-zero exit or a status other than SUCCESS backs off, like a
+// network error (agy makes the request); output that is not the expected JSON does not.
+export async function fetchGemini(opts = {}) {
+  const o = defaults(opts)
+  const record = (status, extra) => ({ provider: "gemini", status, windows: [], fetchedAt: new Date(o.now()), ...extra })
+  try {
+    let res = await runAgy(o.run, "agy")
+    if (res.error === "missing") res = await runAgy(o.run, path.join(o.home, ".local", "bin", "agy"))
+    if (res.error === "missing") return record("no-auth")
+    if (res.error) return record("error", { error: res.error, backoff: true })
+    const body = parse(res.stdout)
+    if (body === undefined) return record("error", { error: "bad response", backoff: false })
+    if (body?.status !== "SUCCESS") return record("error", { error: "agy error", backoff: true })
+    const windows = mapGemini(body, o.now())
+    return windows ? record("ok", { windows }) : record("error", { error: "bad response", backoff: false })
+  } catch {
+    return record("error", { error: "failed", backoff: false })
+  }
+}
 
 // A failed poll keeps the last good windows (and their fetchedAt), so the rows stay and the
 // stale line appears after 15 minutes. With no good data yet, the error record shows.
