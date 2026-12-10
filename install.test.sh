@@ -98,5 +98,46 @@ t "existing target logged as skip" grep -q "skip $H/.agents/skills/gone" <<< "$O
 t "skipped skill stays in the backup" test -n "$(find "$H/.claude/backups" -path '*/skills-removed/gone/SKILL.md')"
 t "skip creates no ~/.agents/skills-removed" test ! -e "$H/.agents/skills-removed"
 
+# --- launchd: the MCP reconnect LaunchAgent loads, reloads only on change, never on Linux ---
+# Fake launchctl: `print` succeeds while $LC/loaded exists; every call is logged to $LC/calls.
+LC="$TMP/launchctl"; mkdir -p "$LC"
+cat > "$LC/launchctl" <<'EOF'
+#!/bin/bash
+echo "$*" >> "$LC/calls"
+case "$1" in
+  print)     [ -e "$LC/loaded" ] ;;
+  bootout)   rm -f "$LC/loaded" ;;
+  bootstrap) [ -e "$LC/fail" ] && exit 5; touch "$LC/loaded" ;;
+esac
+EOF
+chmod +x "$LC/launchctl"
+mkdir -p "$FX/opencode/mcp-reconnect"
+echo '<plist>v1</plist>' > "$FX/opencode/mcp-reconnect/com.ccsetup.opencode-mcp-reconnect.plist"
+# agent <home> <os> <dry>: copy the plist like install does, then load; prints install's log
+agent() { (export HOME="$1" LC LAUNCHCTL="$LC/launchctl" CCSETUP_OS="$2"; local dry="$3"; set --; source "$FX/install.sh"; set +e; DRY="$dry"
+  note_launch_agent
+  while IFS='|' read -r src dst; do case "$src" in *.plist) copy "$REPO/$src" "$dst" ;; esac; done < <(launchd_pairs)
+  load_launch_agent; echo "rc=$?"); }
+calls() { grep -v '^print' "$LC/calls" 2>/dev/null | cut -d' ' -f1 | tr '\n' ' '; }
+H="$TMP/home-launchd"; mkdir -p "$H"; P="$H/Library/LaunchAgents/com.ccsetup.opencode-mcp-reconnect.plist"
+
+rm -f "$LC/calls" "$LC/loaded"; OUT=$(agent "$H" Darwin 1)
+t "launchd dry run: no plist, no bootstrap" test ! -e "$P" -a -z "$(calls)"
+rm -f "$LC/calls"; OUT=$(agent "$H" Darwin 0)
+t "launchd first install: plist copied and bootstrapped" test -f "$P" -a "$(calls)" = "bootstrap "
+t "launchd first install: rc=0" grep -qx rc=0 <<< "$OUT"
+rm -f "$LC/calls"; OUT=$(agent "$H" Darwin 0)
+t "launchd unchanged and loaded: no reload" test -z "$(calls)"
+# v2 has a different size: rsync -a skips a same-size file with the same mtime second.
+echo '<plist>version2</plist>' > "$FX/opencode/mcp-reconnect/com.ccsetup.opencode-mcp-reconnect.plist"
+rm -f "$LC/calls"; OUT=$(agent "$H" Darwin 0)
+t "launchd changed plist: bootout then bootstrap" test "$(calls)" = "bootout bootstrap "
+t "launchd changed plist: new content installed" grep -q version2 "$P"
+rm -f "$LC/calls" "$LC/loaded"; touch "$LC/fail"; OUT=$(agent "$H" Darwin 0); rm -f "$LC/fail"
+t "launchd bootstrap failure: rc=1 and ERROR line" test -n "$(grep -x rc=1 <<< "$OUT")" -a -n "$(grep 'ERROR launchd' <<< "$OUT")"
+H="$TMP/home-linux"; mkdir -p "$H"; rm -f "$LC/calls"
+OUT=$(agent "$H" Linux 0)
+t "Linux: no plist, no launchctl call" test ! -e "$H/Library" -a ! -e "$LC/calls"
+
 echo "$N checks, $FAILED failed"
 [ "$FAILED" = 0 ]
