@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Reconnects opencode MCP servers stuck in "failed" after sleep (see mcp-reconnect.sh).
+  Installed by ccsetup install.sh to ~/Library/LaunchAgents/. No absolute user paths:
+  launchd sets $HOME, and bash -c expands it, so the same file works on every Mac.
+  Bash errors (stderr) land in the same log as the script's own lines.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.ccsetup.opencode-mcp-reconnect</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>mkdir -p "$HOME/Library/Logs/ccsetup" &amp;&amp; exec /bin/bash "$HOME/.config/opencode/mcp-reconnect/mcp-reconnect.sh" &gt;&gt; "$HOME/Library/Logs/ccsetup/opencode-mcp-reconnect.log" 2&gt;&amp;1</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>60</integer>
+  <key>WatchPaths</key>
+  <array>
+    <string>/private/var/run/resolv.conf</string>
+    <string>/Library/Preferences/SystemConfiguration</string>
+  </array>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+</dict>
+</plist>

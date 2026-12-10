@@ -11,6 +11,7 @@
 #   ./install.sh --check           list files that differ between repo and $HOME
 #   ./install.sh --dry-run         with install, sync, or promote: print, touch nothing
 #   ./install.sh opencode          copy only the OpenCode config, agents, commands, rules and plugins repo -> $HOME
+#                                  (on macOS also the MCP reconnect watcher, and (re)loads its LaunchAgent)
 #   ./install.sh rules             copy only the shared rules and CLAUDE.md repo -> $HOME
 #   ./install.sh plugins           add marketplaces and install plugins via `claude`
 #   ./install.sh --rollback [d]    restore a backup dir (default: the newest one)
@@ -45,7 +46,7 @@ while [ $# -gt 0 ]; do
     promote)    MODE="promote"; break ;;   # everything after "promote" is paths, handled below
     --rollback) MODE="rollback"
                 if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then ROLLBACK_DIR="$2"; shift; fi ;;
-    -h|--help)  sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -76,6 +77,47 @@ opencode_pairs() {
   echo "opencode/agents|$OPENCODE/agents"
   echo "opencode/commands|$OPENCODE/commands"
   echo "shared/AGENTS.md|$OPENCODE/AGENTS.md"
+  launchd_pairs
+}
+
+# macOS only: the watcher that reconnects opencode MCP servers stuck in "failed"
+# after sleep (opencode/mcp-reconnect/mcp-reconnect.sh says why), and its LaunchAgent.
+LAUNCH_LABEL="com.ccsetup.opencode-mcp-reconnect"
+LAUNCH_PLIST="$HOME/Library/LaunchAgents/$LAUNCH_LABEL.plist"
+LAUNCH_STATUS="$HOME/Library/Logs/ccsetup/opencode-mcp-reconnect.status"
+LAUNCHCTL="${LAUNCHCTL:-launchctl}"
+LAUNCH_CHANGED=0
+is_macos() { [ "${CCSETUP_OS:-$(uname -s)}" = Darwin ]; }
+launchd_pairs() {
+  is_macos || return 0
+  echo "opencode/mcp-reconnect/mcp-reconnect.sh|$OPENCODE/mcp-reconnect/mcp-reconnect.sh"
+  echo "opencode/mcp-reconnect/$LAUNCH_LABEL.plist|$LAUNCH_PLIST"
+}
+launch_agent_loaded() { "$LAUNCHCTL" print "gui/$(id -u)/$LAUNCH_LABEL" >/dev/null 2>&1; }
+# Run before the copy loop: remember whether the plist is about to change.
+note_launch_agent() {
+  LAUNCH_CHANGED=0
+  if is_macos && ! same "$REPO/opencode/mcp-reconnect/$LAUNCH_LABEL.plist" "$LAUNCH_PLIST"; then LAUNCH_CHANGED=1; fi
+}
+# Run after the copy loop. A changed script needs no reload: launchd starts it fresh each run.
+load_launch_agent() {
+  is_macos || return 0
+  local domain i
+  domain="gui/$(id -u)"
+  if launch_agent_loaded; then
+    if [ "$LAUNCH_CHANGED" = 0 ]; then log "  ok   launchd $LAUNCH_LABEL (loaded)"; return 0; fi
+    log "  reload launchd $LAUNCH_LABEL"
+    run "$LAUNCHCTL" bootout "$domain/$LAUNCH_LABEL" || true
+    if [ "$DRY" = 0 ]; then   # bootout returns before the job is gone
+      for i in 1 2 3 4 5 6 7 8 9 10; do launch_agent_loaded || break; sleep 0.5; done
+    fi
+  else
+    log "  load launchd $LAUNCH_LABEL"
+  fi
+  if ! run "$LAUNCHCTL" bootstrap "$domain" "$LAUNCH_PLIST"; then
+    log "  ERROR launchd $LAUNCH_LABEL did not load. Run by hand: launchctl bootstrap $domain $LAUNCH_PLIST"
+    return 1
+  fi
 }
 
 # The shared rules and the Claude Code file that imports them. The OpenCode copy is in opencode_pairs.
@@ -215,6 +257,8 @@ promote accepts one of these (absolute, ~/-prefixed, or the repo-relative form):
   $OPENCODE/plugins/<name>         <-> opencode/plugins/<name>
   $OPENCODE/agents/<name>.md       <-> opencode/agents/<name>.md
   $OPENCODE/commands/<name>.md     <-> opencode/commands/<name>.md
+  $OPENCODE/mcp-reconnect/<name>   <-> opencode/mcp-reconnect/<name>  (macOS)
+  $LAUNCH_PLIST <-> opencode/mcp-reconnect/$LAUNCH_LABEL.plist  (macOS)
   $GHOSTTY_CONFIG <-> ghostty/config.ghostty
   $GHOSTTY_THEME <-> ghostty/themes/opencode
 EOF
@@ -254,6 +298,10 @@ promote_resolve() {
       name="${p#"$OPENCODE"/agents/}"; PR_REPO="opencode/agents/$name" ;;
     "$OPENCODE/commands/"*.md)
       name="${p#"$OPENCODE"/commands/}"; PR_REPO="opencode/commands/$name" ;;
+    "$OPENCODE/mcp-reconnect/"*)
+      name="${p#"$OPENCODE"/mcp-reconnect/}"; PR_REPO="opencode/mcp-reconnect/$name" ;;
+    "$LAUNCH_PLIST")                   PR_REPO="opencode/mcp-reconnect/$LAUNCH_LABEL.plist" ;;
+    opencode/mcp-reconnect/*)          PR_REPO="$p" ;;
     "$GHOSTTY_CONFIG")                 PR_REPO="ghostty/config.ghostty" ;;
     "$GHOSTTY_THEME")                  PR_REPO="ghostty/themes/opencode" ;;
     ghostty/config.ghostty)            PR_REPO="$p" ;;
@@ -308,6 +356,9 @@ promote_resolve() {
       name="${PR_REPO#opencode/agents/}"; PR_HOME="$OPENCODE/agents/$name" ;;
     opencode/commands/*.md)
       name="${PR_REPO#opencode/commands/}"; PR_HOME="$OPENCODE/commands/$name" ;;
+    "opencode/mcp-reconnect/$LAUNCH_LABEL.plist") PR_HOME="$LAUNCH_PLIST" ;;
+    opencode/mcp-reconnect/*)
+      name="${PR_REPO#opencode/mcp-reconnect/}"; PR_HOME="$OPENCODE/mcp-reconnect/$name" ;;
   esac
   if [ ! -e "$PR_HOME" ]; then
     log "error: $PR_HOME does not exist"
@@ -451,6 +502,7 @@ case "$MODE" in
     log "preflight"; preflight
     log "installing repo -> \$HOME (backups: $BACKUP)"
     log "skill prune"; prune_skills   # before the repo lock overwrites the home lock
+    note_launch_agent
     while IFS='|' read -r src dst; do
       case "$src" in
         claude/settings.json) install_settings ;;
@@ -458,6 +510,7 @@ case "$MODE" in
         *) copy "$REPO/$src" "$dst" ;;
       esac
     done < <(pairs)
+    load_launch_agent
     log "skill links"; link_skills
     log "memory"; install_memory
     log "done. Next: ./install.sh plugins, then in claude run /doctor and /reload-skills"
@@ -480,7 +533,7 @@ case "$MODE" in
     ;;
   promote)
     if [ ${#PROMOTE_ARGS[@]} -eq 0 ]; then
-      sed -n '2,18p' "$0" >&2
+      sed -n '2,19p' "$0" >&2
       exit 2
     fi
     BACKUP="$REPO/.sync-backup"   # repo side is under git; no backup needed
@@ -511,12 +564,19 @@ case "$MODE" in
       else log "  MISSING $dst"; fi
     done < <(pairs)
     for n in $(dropped_skills); do log "  PRUNE   $AGENTS/skills/$n (dropped from the repo lock)"; done
+    if is_macos; then
+      if launch_agent_loaded; then log "  ok      launchd $LAUNCH_LABEL (loaded)"
+      else log "  NOTLOADED launchd $LAUNCH_LABEL (fix: ./install.sh opencode)"; fi
+      if [ -f "$LAUNCH_STATUS" ]; then log "  status  $(tr '\n' ' ' < "$LAUNCH_STATUS")"; fi
+    fi
     ;;
   opencode)
     # The guardrail plugin blocks every checked call without jq, so stop here instead.
     command -v jq >/dev/null 2>&1 || { log "missing tool: jq (brew install jq)"; exit 1; }
     log "installing OpenCode config repo -> \$HOME (backups: $BACKUP)"
+    note_launch_agent
     install_opencode
+    load_launch_agent
     log "done. Check with: opencode debug config"
     ;;
   rules)
@@ -542,8 +602,11 @@ case "$MODE" in
     [ -n "$ROLLBACK_DIR" ] && [ -d "$ROLLBACK_DIR" ] || { log "no backup dir found"; exit 1; }
     ROLLBACK_DIR="$(cd "$ROLLBACK_DIR" && pwd)"
     log "rolling back from $ROLLBACK_DIR"
+    LAUNCH_CHANGED=0   # the backup holds an older plist: launchd must reload it after the restore
+    if [ -e "$ROLLBACK_DIR${LAUNCH_PLIST#"$HOME"}" ]; then LAUNCH_CHANGED=1; fi
     restore_pruned_skills
     restore_tree "$ROLLBACK_DIR"
+    if [ "$LAUNCH_CHANGED" = 1 ]; then load_launch_agent; fi
     log "done. Leftover (should be empty):"; find "$ROLLBACK_DIR" -mindepth 1 | head
     ;;
 esac
