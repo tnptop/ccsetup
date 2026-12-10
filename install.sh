@@ -23,7 +23,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE="$HOME/.claude"
 AGENTS="$HOME/.agents"
 OPENCODE="$HOME/.config/opencode"
-CODEX="$HOME/.codex"
+GEMINI_DIR="$HOME/.gemini"   # Antigravity CLI (agy) reads its global rules from here
 GHOSTTY_CONFIG="$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 GHOSTTY_THEME="$HOME/.config/ghostty/themes/opencode"
 BACKUP_ROOT="$CLAUDE/backups"
@@ -123,7 +123,7 @@ load_launch_agent() {
 # The shared rules and the Claude Code file that imports them. The OpenCode copy is in opencode_pairs.
 rules_pairs() {
   echo "shared/AGENTS.md|$CLAUDE/AGENTS.md"
-  echo "shared/AGENTS.md|$CODEX/AGENTS.md"
+  echo "shared/AGENTS.md|$GEMINI_DIR/AGENTS.md"
   echo "claude/CLAUDE.md|$CLAUDE/CLAUDE.md"
 }
 
@@ -520,7 +520,7 @@ case "$MODE" in
     log "syncing \$HOME -> repo"
     while IFS='|' read -r src dst; do
       # These files have more than one home copy. Only the Claude one syncs back, so a stale copy cannot win.
-      case "$dst" in "$CODEX/AGENTS.md"|"$OPENCODE/AGENTS.md"|"$OPENCODE/guardrails/"*) continue ;; esac
+      case "$dst" in "$GEMINI_DIR/AGENTS.md"|"$OPENCODE/AGENTS.md"|"$OPENCODE/guardrails/"*) continue ;; esac
       [ -e "$dst" ] || { log "  skip $dst (missing on this machine)"; continue; }
       case "$src" in
         claude/settings.json) sync_settings ;;
@@ -587,13 +587,13 @@ case "$MODE" in
     log "done. Rules load in new sessions."
     ;;
   plugins)
-    for m in warpdotdev/claude-code-warp openai/codex-plugin-cc; do
+    for m in warpdotdev/claude-code-warp; do
       log "marketplace add $m"; run claude plugin marketplace add "$m" || true
     done
-    for p in frontend-design@claude-plugins-official warp@claude-code-warp codex@openai-codex; do
+    for p in frontend-design@claude-plugins-official warp@claude-code-warp; do
       log "plugin install $p"; run claude plugin install "$p" || true
     done
-    log "codex CLI (if not installed): npm i -g @openai/codex && codex login"
+    log "Antigravity CLI (agy) for deep-rational-thinker-gemini: install it and sign in, then check with: agy usage"
     ;;
   rollback)
     if [ -z "$ROLLBACK_DIR" ]; then
