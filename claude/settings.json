@@ -220,18 +220,11 @@
     "code-review@claude-plugins-official": false,
     "figma@claude-plugins-official": false,
     "frontend-design@claude-plugins-official": false,
-    "codex@openai-codex": true,
     "ponytail@ponytail": true,
     "datadog@claude-plugins-official": true,
     "warp@claude-code-warp": true
   },
   "extraKnownMarketplaces": {
-    "openai-codex": {
-      "source": {
-        "source": "github",
-        "repo": "openai/codex-plugin-cc"
-      }
-    },
     "ponytail": {
       "source": {
         "source": "github",

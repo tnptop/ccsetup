@@ -3,7 +3,7 @@
 import { createEffect, createMemo, createRoot, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { anchorDirOf, noteFile, ownedTasks, removeNote, writeNote } from "./handoff.js"
 import { removeWindow, windowsDir, writeWindow } from "./lease.js"
-import { colourFor, createPoller, fetchClaude, fetchCodex, quotaLines } from "./quota.js"
+import { colourFor, createPoller, fetchClaude, fetchGemini, quotaLines } from "./quota.js"
 import { clearWarning, contextTokens, readTask, taskLines, truncateLeft } from "./sidebar.js"
 
 const WIDTH = 38 // sidebar is 42 columns with 2 columns of padding on each side
@@ -144,7 +144,7 @@ function QuotaBlock(props) {
   const lines = createMemo(() => {
     props.tick()
     const records = props.quota()
-    return quotaLines([records.claude, records.codex], Date.now())
+    return quotaLines([records.claude, records.gemini], Date.now())
   })
   return (
     <Show when={lines().length > 0}>
@@ -202,7 +202,7 @@ export default {
     const [quota, setQuota] = createSignal({})
     const pollers = [
       ["claude", fetchClaude],
-      ["codex", fetchCodex],
+      ["gemini", fetchGemini],
     ].map(([name, load]) => createPoller({ load, onRecord: (record) => setQuota((q) => ({ ...q, [name]: record })) }))
     for (const poller of pollers) poller.start().catch(() => {})
     const stops = [

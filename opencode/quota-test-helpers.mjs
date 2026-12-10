@@ -1,6 +1,5 @@
 // Shared fakes and cleaned fixtures for quota.test.mjs and quota-display.test.mjs.
-// No real network, keychain or auth file: fetch, execFile and readFile are all injected.
-import path from "node:path"
+// No real network, keychain, auth file or agy: fetch, execFile and readFile are all injected.
 
 // Fixed local clock: Friday 2026-11-20 12:00 local time.
 export const NOW = new Date(2026, 10, 20, 12, 0).getTime()
@@ -31,17 +30,8 @@ export const fetcher =
     return { ok: status >= 200 && status < 300, status, json: async () => body }
   }
 
-export const jwt = (payload) => `h.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`
-
 // Keychain JSON with a fake token.
 export const keychainJson = JSON.stringify({ claudeAiOauth: { accessToken: "FAKE-CLAUDE-TOKEN", expiresAt: NOW + HOUR } })
-
-export const codexFile = path.join("/h", ".codex", "auth.json")
-export const codexAuth = (extra = {}) =>
-  JSON.stringify({
-    auth_mode: "chatgpt",
-    tokens: { access_token: jwt({ exp: NOW / 1000 + 3600 }), account_id: "fake-account", ...extra },
-  })
 
 // Cleaned fixture of the 2026-11-20 Claude response shape (numbers made up).
 export const claudeBody = {
@@ -62,22 +52,49 @@ export const claudeBody = {
   seven_day: { utilization: 18, resets_at: iso(NOW + 72 * HOUR) },
 }
 
-// Cleaned fixture of the Codex response shape: no email, user id or account id.
-export const codexBody = (primary = {}, secondary = {}) => ({
-  plan_type: "plus",
-  rate_limit: {
-    allowed: true,
-    limit_reached: false,
-    primary_window: { used_percent: 12, limit_window_seconds: 18000, reset_after_seconds: 3600, reset_at: NOW / 1000 + 3600, ...primary },
-    secondary_window: {
-      used_percent: 0,
-      limit_window_seconds: 604800,
-      reset_after_seconds: 500000,
-      reset_at: NOW / 1000 + 500000,
-      ...secondary,
+// Cleaned fixture of the 2026-12-09 `agy usage --json` shape (numbers made up, text shortened).
+// The "Claude and GPT models" group must be skipped.
+export const geminiBody = (fiveHour = {}, weekly = {}) => ({
+  conversation_id: "",
+  status: "SUCCESS",
+  response: "Gemini Models\tFive Hour Limit Remaining\t88%",
+  command: {
+    name: "usage",
+    data: {
+      description: "Account quota usage",
+      groups: [
+        {
+          name: "Gemini Models",
+          description: "d",
+          buckets: [
+            { id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.97, reset_time: iso(NOW + 72 * HOUR), ...weekly },
+            { id: "gemini-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 0.876, reset_time: iso(NOW + HOUR), ...fiveHour },
+          ],
+        },
+        {
+          name: "Claude and GPT models",
+          description: "d",
+          buckets: [
+            { id: "3p-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.1 },
+            { id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 0.2 },
+          ],
+        },
+      ],
     },
   },
 })
+
+// Fake execFile for agy: answers per command path. A string is stdout; an object is the error
+// execFile would pass ({ code: "ENOENT" }, { code: 1 }, { killed: true, signal: "SIGTERM" }).
+// A command with no answer is missing (ENOENT).
+export const agyRunner =
+  (answers, calls = []) =>
+  (cmd, args, opts, done) => {
+    calls.push({ cmd, args, opts })
+    const a = answers[cmd] ?? { code: "ENOENT" }
+    typeof a === "string" ? done(null, a) : done(Object.assign(new Error("FAKE agy stderr"), a), "")
+  }
+export const agyLocal = "/h/.local/bin/agy"
 
 export const claudeOpts = (extra = {}) => ({
   platform: "darwin",
@@ -88,4 +105,4 @@ export const claudeOpts = (extra = {}) => ({
   now,
   ...extra,
 })
-export const codexOpts = (extra = {}) => ({ env: {}, home: "/h", readFile: files({ [codexFile]: codexAuth() }), now, ...extra })
+export const geminiOpts = (extra = {}) => ({ home: "/h", run: agyRunner({ agy: JSON.stringify(geminiBody()) }), now, ...extra })

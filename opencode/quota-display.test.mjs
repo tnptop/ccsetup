@@ -6,7 +6,7 @@ import {
   colourFor,
   createPoller,
   fetchClaude,
-  fetchCodex,
+  fetchGemini,
   fitLabel,
   formatReset,
   levelOf,
@@ -14,7 +14,7 @@ import {
   quotaLines,
   windowLine,
 } from "./plugins/ccsetup-anchor/quota.js"
-import { HOUR, NOW, claudeOpts, codexAuth, codexBody, codexOpts, fetcher } from "./quota-test-helpers.mjs"
+import { HOUR, NOW, agyRunner, claudeOpts, fetcher, geminiBody, geminiOpts } from "./quota-test-helpers.mjs"
 
 // 4b. Poller: 5-minute timer, doubling backoff up to 30 minutes, 60 s event throttle.
 {
@@ -28,8 +28,8 @@ import { HOUR, NOW, claudeOpts, codexAuth, codexBody, codexOpts, fetcher } from 
   const answers = []
   let loads = 0
   const seen = []
-  const ok = { provider: "codex", status: "ok", windows: [{ label: "5h", usedPct: 1, resetsAt: null, idle: false }], fetchedAt: new Date(0) }
-  const busy = { provider: "codex", status: "error", windows: [], error: "HTTP 429", backoff: true }
+  const ok = { provider: "gemini", status: "ok", windows: [{ label: "5h", usedPct: 1, resetsAt: null, idle: false }], fetchedAt: new Date(0) }
+  const busy = { provider: "gemini", status: "error", windows: [], error: "HTTP 429", backoff: true }
   const p = createPoller({ ...fake, load: async () => (loads++, answers.shift() ?? ok), onRecord: (r) => seen.push(r) })
   const lastTimer = () => timers[timers.length - 1]
 
@@ -126,7 +126,7 @@ const sample = [
     ],
   },
   {
-    provider: "codex",
+    provider: "gemini",
     status: "ok",
     fetchedAt: new Date(NOW),
     windows: [w("5h", 0, new Date(NOW + 5 * HOUR), { idle: true }), w("7d", 85, new Date(2026, 10, 26, 8, 0))],
@@ -141,8 +141,8 @@ assert.deepEqual(texts, [
   "claude Fable ██░░░░  41% Mon",
   "claude Sonn… ██████ 100% Mon",
   "claude Opus  ░░░░░░   0% Mon",
-  "codex  5h    idle",
-  "codex  7d    █████░  85% Thu",
+  "gemini 5h    idle",
+  "gemini 7d    █████░  85% Thu",
 ])
 // Every bar (and idle) starts at the same column; every line fits in 38 columns.
 const barStart = (t) => t.search(/[█░]|idle/)
@@ -155,17 +155,17 @@ assert.deepEqual(lines.map((l) => l.level), ["muted", "muted", "muted", "error",
 const statusLines = quotaLines(
   [
     { provider: "claude", status: "expired", windows: [] },
-    { provider: "codex", status: "no-auth", windows: [] },
+    { provider: "gemini", status: "no-auth", windows: [] },
   ],
   NOW,
 )
 assert.deepEqual(statusLines.map((l) => l.text), ["claude token expired"])
-assert.equal(quotaLines([{ provider: "codex", status: "error", error: "HTTP 429", windows: [] }], NOW)[0].text, "codex unavailable (HTTP 429)")
+assert.equal(quotaLines([{ provider: "gemini", status: "error", error: "timeout", windows: [] }], NOW)[0].text, "gemini unavailable (timeout)")
 const stale = { ...sample[1], fetchedAt: new Date(NOW - 20 * 60 * 1000) }
-assert.equal(quotaLines([stale], NOW).at(-1).text, "codex  as of 20 min ago")
+assert.equal(quotaLines([stale], NOW).at(-1).text, "gemini as of 20 min ago")
 assert.equal(quotaLines([{ ...stale, fetchedAt: new Date(NOW - 14 * 60 * 1000) }], NOW).length, 2)
-assert.equal(quotaLines([{ ...stale, fetchedAt: new Date(NOW - 3 * HOUR) }], NOW).at(-1).text, "codex  as of 3 h ago")
-const long = quotaLines([{ provider: "codex", status: "error", error: "x".repeat(60), windows: [] }], NOW)[0].text
+assert.equal(quotaLines([{ ...stale, fetchedAt: new Date(NOW - 3 * HOUR) }], NOW).at(-1).text, "gemini as of 3 h ago")
+const long = quotaLines([{ provider: "gemini", status: "error", error: "x".repeat(60), windows: [] }], NOW)[0].text
 assert.equal(long.length, 38)
 assert.deepEqual(quotaLines([], NOW), [])
 assert.deepEqual(quotaLines([undefined, undefined], NOW), [])
@@ -179,24 +179,24 @@ assert.equal(colourFor(undefined, "error"), undefined)
 
 console.log("group 5 (formatting) passed")
 
-// 6. Privacy: no token, account id or body text ever reaches a record or a line.
+// 6. Privacy: no token, account id, body text or agy output text ever reaches a record or a line.
 const leakyFetch = async (url, init) => {
   throw new Error(`request to ${url} failed: ${JSON.stringify(init.headers)}`)
 }
 const leaks = [
   await fetchClaude(claudeOpts({ fetch: leakyFetch })),
-  await fetchCodex(codexOpts({ fetch: leakyFetch })),
   await fetchClaude(claudeOpts({ fetch: fetcher(500, { message: "FAKE-CLAUDE-TOKEN" }) })),
-  await fetchCodex(codexOpts({ fetch: fetcher(200, { email: "user@example.invalid", user_id: "user-fake", ...codexBody() }) })),
+  await fetchGemini(geminiOpts({ run: agyRunner({ agy: JSON.stringify({ email: "user@example.invalid", ...geminiBody() }) }) })),
+  await fetchGemini(geminiOpts({ run: agyRunner({ agy: JSON.stringify({ status: "ERROR", error: "user@example.invalid" }) }) })),
+  await fetchGemini(geminiOpts({ run: agyRunner({ agy: { code: 2 } }) })),
 ]
-const codexToken = JSON.parse(codexAuth()).tokens.access_token
 for (const rec of leaks) {
   const dump = JSON.stringify(rec) + quotaLines([rec], NOW).map((l) => l.text).join("\n")
-  for (const secret of ["FAKE-CLAUDE-TOKEN", codexToken, "fake-account", "user@example.invalid", "user-fake", "Bearer"]) {
+  for (const secret of ["FAKE-CLAUDE-TOKEN", "user@example.invalid", "Bearer", "Limit Remaining", "FAKE agy stderr"]) {
     assert.ok(!dump.includes(secret), `leaked ${secret}`)
   }
 }
-assert.deepEqual(leaks.map((r) => r.error), ["network", "network", "HTTP 500", undefined])
+assert.deepEqual(leaks.map((r) => r.error), ["network", "HTTP 500", undefined, "agy error", "exit 2"])
 
 console.log("group 6 (privacy) passed")
 console.log("quota tests passed")
