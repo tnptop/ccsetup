@@ -182,6 +182,15 @@ assert.equal((await fetchGemini(geminiOpts({ run: agyRunner({}) }))).status, "no
 // Timeout and a non-zero exit back off; neither keeps stderr.
 const gTimeout = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { killed: true, signal: "SIGTERM" } }) }))
 assert.deepEqual([gTimeout.status, gTimeout.error, gTimeout.backoff], ["error", "timeout", true])
+// A SIGTERM without `killed` (runtime differences) is still a timeout.
+const gTerm = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { killed: false, signal: "SIGTERM" } }) }))
+assert.deepEqual([gTerm.status, gTerm.error, gTerm.backoff], ["error", "timeout", true])
+// A crash or outside kill names the signal instead of claiming a timeout.
+const gKill = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { killed: false, signal: "SIGKILL" } }) }))
+assert.deepEqual([gKill.status, gKill.error, gKill.backoff], ["error", "SIGKILL", true])
+// Output too large is a failure, not a timeout (Node sets killed: true here).
+const gBuf = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { killed: true, code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" } }) }))
+assert.deepEqual([gBuf.status, gBuf.error, gBuf.backoff], ["error", "failed", true])
 const gExit = await fetchGemini(geminiOpts({ run: agyRunner({ agy: { code: 1 } }) }))
 assert.deepEqual([gExit.status, gExit.error, gExit.backoff], ["error", "exit 1", true])
 // A status other than SUCCESS (for example signed out) backs off; output that is not JSON does not.

@@ -209,14 +209,18 @@ export const fetchClaude = (opts = {}) =>
   )
 
 // execFile with no shell and a 15 s timeout. { stdout } or { error }. The error is a short code:
-// "missing" (ENOENT), "timeout", or "exit <n>". Never throws, never keeps stderr.
+// "missing" (ENOENT), "timeout", a signal name (crash or outside kill), "exit <n>", or "failed".
+// SIGTERM counts as timeout even without `killed`, in case a runtime (Bun) does not set it.
+// Never throws, never keeps stderr.
 const runAgy = (run, cmd) =>
   new Promise((resolve) => {
     try {
       run(cmd, ["usage", "--json"], { timeout: AGY_TIMEOUT_MS }, (error, stdout) => {
         if (!error) return resolve({ stdout: String(stdout ?? "") })
         if (error.code === "ENOENT") return resolve({ error: "missing" })
-        if (error.killed || error.signal) return resolve({ error: "timeout" })
+        if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ error: "failed" })
+        if (error.killed || error.signal === "SIGTERM") return resolve({ error: "timeout" })
+        if (error.signal) return resolve({ error: String(error.signal).slice(0, 12) })
         resolve({ error: typeof error.code === "number" ? `exit ${error.code}` : "failed" })
       })
     } catch {
