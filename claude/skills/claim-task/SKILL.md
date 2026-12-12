@@ -1,6 +1,7 @@
 ---
 name: claim-task
 description: Claim a task anchor for this session (claim existing / create new / steal with confirmation). The model may invoke this when the hook's TASK ANCHOR INDEX says no task is claimed.
+model: sonnet
 argument-hint: "[<slug> | new \"<task text>\" | steal <slug>]"
 ---
 
