@@ -27,7 +27,7 @@ CORE+='|(^|/)generated[-_][^/]*$'
 CORE+='|\.(lock|png|jpg|jpeg|gif|webp|svg|ico|pdf|ttf|otf|woff|woff2|csv|min\.js|min\.css)$'
 
 d=$(dirname "$FILE_PATH")
-while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+while [ ! -d "$d" ] && [ "$d" != "$(dirname "$d")" ]; do d=$(dirname "$d"); done  # Windows: dirname C: is C:
 ROOT=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)
 EXCLUDE=$CORE
 for f in "$HOME/.claude/hooks/token-limit-exclude" ${ROOT:+"$ROOT/.claude/token-limit-exclude"}; do

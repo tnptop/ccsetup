@@ -1,5 +1,6 @@
 // Shared fakes and cleaned fixtures for quota.test.mjs and quota-display.test.mjs.
 // No real network, keychain, auth file or agy: fetch, execFile and readFile are all injected.
+import path from "node:path"
 
 // Fixed local clock: Friday 2026-11-20 12:00 local time.
 export const NOW = new Date(2026, 10, 20, 12, 0).getTime()
@@ -94,7 +95,7 @@ export const agyRunner =
     const a = answers[cmd] ?? { code: "ENOENT" }
     typeof a === "string" ? done(null, a) : done(Object.assign(new Error("FAKE agy stderr"), a), "")
   }
-export const agyLocal = "/h/.local/bin/agy"
+export const agyLocal = path.join("/h", ".local", "bin", "agy")
 
 export const claudeOpts = (extra = {}) => ({
   platform: "darwin",
