@@ -38,7 +38,7 @@ assert.equal(keychainService(undefined), "Claude Code-credentials")
 // Claude Code hashes whenever CLAUDE_CONFIG_DIR is set, even to the default dir.
 assert.match(keychainService("/h/.claude", true), /^Claude Code-credentials-[0-9a-f]{8}$/)
 
-const serviceJson = "/h/.config/opencode/service.json"
+const serviceJson = path.join("/h", ".config", "opencode", "service.json")
 assert.deepEqual(await claudeConfigDir({ env: { CLAUDE_CONFIG_DIR: "/x" }, home: "/h", readFile: noFiles }), {
   dir: "/x",
   explicit: true,

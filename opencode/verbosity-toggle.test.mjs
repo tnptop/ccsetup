@@ -29,8 +29,8 @@ await assert.rejects(toggleVerbosity(file))
 assert.equal(readFileSync(file, "utf8"), broken)
 assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".tmp")), [])
 
-assert.equal(cliConfigPath({ XDG_CONFIG_HOME: "/x" }), "/x/opencode/cli.json")
-assert.match(cliConfigPath({}), /\.config\/opencode\/cli\.json$/)
+assert.equal(cliConfigPath({ XDG_CONFIG_HOME: "/x" }), path.join("/x", "opencode", "cli.json"))
+assert.ok(cliConfigPath({}).endsWith(path.join(".config", "opencode", "cli.json")))
 
 let layer
 const toasts = []

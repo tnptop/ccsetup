@@ -40,7 +40,7 @@ assert.equal(parseState("STATE 2026-11-20 | ACTIVE | next: x step 1/3").step, "1
 
 // slug, owner match, truncation
 assert.equal(slugOf("/Users/me/work/my_repo.v2"), "-Users-me-work-my-repo-v2")
-assert.equal(anchorsDir("/h"), "/h/.claude/task-anchors")
+assert.equal(anchorsDir("/h"), path.join("/h", ".claude", "task-anchors"))
 assert.ok(ownedBy("a\nowner: ses_1 \nb", "ses_1"))
 assert.ok(!ownedBy("owner: ses_12", "ses_1"))
 assert.ok(!ownedBy("owner: ses_1", ""))
@@ -115,8 +115,9 @@ git("worktree", "add", "-q", "-b", "side", wt)
 mkdirSync(path.join(dir, slugOf(repo)), { recursive: true })
 writeFileSync(path.join(dir, slugOf(repo), "INDEX.md"), "")
 writeFileSync(path.join(dir, slugOf(repo), "a.md"), "STATE d | PARKED | next: a\n")
-assert.equal(await projectRoot(wt), repo)
-assert.equal(await projectRoot(repo), repo)
+// git prints forward slashes on Windows ("C:/..."); path.resolve gives the native form to compare.
+assert.equal(path.resolve(await projectRoot(wt)), repo)
+assert.equal(path.resolve(await projectRoot(repo)), repo)
 assert.equal(await projectRoot(path.join(home, "not-a-repo")), path.join(home, "not-a-repo"))
 assert.deepEqual(taskLines(await readTask({ sessionID: "ses_none", directory: wt, home })), ["no task claimed (1 in index)"])
 assert.deepEqual(taskLines(await readTask({ sessionID: "ses_none", home })), ["no task claimed (0 in index)"])

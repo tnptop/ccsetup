@@ -33,7 +33,9 @@ bytes 30000 > "$TMP/over.txt"
 THAI=""; for _ in $(seq 1700); do THAI+="ทดสอบ"; done  # 15 bytes x 1700 = 25500 bytes, 8500 chars
 
 check 1 0 "$(write_json "$TMP/small.txt" "$(bytes 10)")"
-check 2 2 "$(write_json "$TMP/big.txt" "$BIG")" BLOCKED "$TMP/big.txt"
+# Git Bash on Windows hands jq (a native program) "$TMP" as C:/...; cygpath -m gives that same form.
+BIG_PATH="$TMP/big.txt"; command -v cygpath >/dev/null 2>&1 && BIG_PATH=$(cygpath -m "$BIG_PATH")
+check 2 2 "$(write_json "$TMP/big.txt" "$BIG")" BLOCKED "$BIG_PATH"
 check 3 2 "$(write_json "$TMP/docs/worklogs/x.md" "$BIG")"
 check 4 0 "$(write_json "$TMP/uv.lock" "$BIG")"
 check 5 2 "$(edit_json "$TMP/near.txt" "$(bytes 10)" "$(bytes 2000)")"

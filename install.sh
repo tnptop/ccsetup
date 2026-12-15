@@ -152,7 +152,14 @@ pairs() {
 }
 
 # newest <path>: YYYY-MM-DD of the newest file under path (path itself when it is a file)
-newest() { find "$1" -type f -not -name .DS_Store -exec stat -f '%m' {} + 2>/dev/null | sort -n | tail -1 | xargs -I{} date -r {} +%Y-%m-%d; }
+# BSD stat/date (macOS) by default; GNU coreutils (Linux, Git Bash) has stat -c and date -d @epoch instead.
+newest() {
+  if stat --version >/dev/null 2>&1; then
+    find "$1" -type f -not -name .DS_Store -exec stat -c '%Y' {} + 2>/dev/null | sort -n | tail -1 | xargs -I{} date -d @{} +%Y-%m-%d
+  else
+    find "$1" -type f -not -name .DS_Store -exec stat -f '%m' {} + 2>/dev/null | sort -n | tail -1 | xargs -I{} date -r {} +%Y-%m-%d
+  fi
+}
 
 same() { # same <a> <b>: true when file/dir contents match
   local a="$1" b="$2"

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { noteFile, removeNote, writeNote } from "./plugins/ccsetup-anchor/handoff.js"
 import { removeWindow, windowFile, windowsDir, writeWindow } from "./plugins/ccsetup-anchor/lease.js"
@@ -99,15 +100,24 @@ assert.equal(memoryRoot(), cfg) // no settings.json in the config dir: its own m
 writeFileSync(path.join(cfg, "settings.json"), "{}\n")
 assert.equal(memoryRoot(), cfg) // a copy is not a mirror
 rmSync(path.join(cfg, "settings.json"))
-symlinkSync(path.join(mainClaude, "settings.json"), path.join(cfg, "settings.json"))
-assert.equal(memoryRoot(), mainClaude)
 assert.equal(memoryRoot(mainClaude), mainClaude) // ~/.claude itself
-const mirrored = memory(proj)
-assert.ok(mirrored.includes(path.join(mainMemory, "MEMORY.md")))
-assert.match(mirrored, /- \[Shared\]\(shared\.md\)/)
-assert.doesNotMatch(mirrored, /- \[Fact\]/)
-assert.match(mirrored, /^# Context Size\n\nsave at 200k/) // the rules still come from the config dir's CLAUDE.md
-rmSync(path.join(cfg, "settings.json"))
+// A file symlink on Windows needs admin rights or Developer Mode; without them only the mirror cases are skipped.
+let linked = true
+try {
+  symlinkSync(path.join(mainClaude, "settings.json"), path.join(cfg, "settings.json"))
+} catch (error) {
+  if (process.platform !== "win32" || error.code !== "EPERM") throw error
+  linked = false
+}
+await test("a mirrored config dir uses ~/.claude's memory", { skip: linked ? false : "needs symlink rights on Windows" }, () => {
+  assert.equal(memoryRoot(), mainClaude)
+  const mirrored = memory(proj)
+  assert.ok(mirrored.includes(path.join(mainMemory, "MEMORY.md")))
+  assert.match(mirrored, /- \[Shared\]\(shared\.md\)/)
+  assert.doesNotMatch(mirrored, /- \[Fact\]/)
+  assert.match(mirrored, /^# Context Size\n\nsave at 200k/) // the rules still come from the config dir's CLAUDE.md
+})
+if (linked) rmSync(path.join(cfg, "settings.json"))
 
 // Owned by ses_t, no TUI views it (opencode run): the declared task, and the claim keeps its pid.
 writeFileSync(task, "STATE 2026-11-12 | ACTIVE | next: do x\nowner: ses_t\npid: 1\n")
