@@ -130,6 +130,32 @@ rm "$FAKE/connect-ok"; mcp a:failed
 for now in 6000 6100 6300; do OMR_NOW=$now run; done
 t "new incident after recovery notifies again" test "$(wc -l < "$C/notes" | tr -d ' ')" = 2
 
+# --- network change while past the error limit: still error, no 2nd notification, short wait ---
+# A network change keeps the failure count but restarts the delay ladder at BASE_DELAY.
+setup netchange; mcp a:failed; export OMR_ERROR_AFTER=3 OMR_NOTIFY=1
+mkdir -p "$HOME/.opencode/bin"
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$C/notes" > "$HOME/.opencode/bin/osascript"; chmod +x "$HOME/.opencode/bin/osascript"
+for now in 1000 1100 1300; do OMR_NOW=$now run; done
+export OMR_NET_ID=net-b; OMR_NOW=1400 run
+t "network change past the limit: connect at once" test "$(connects)" = 4
+t "network change past the limit: exit 1" test "$RC" = 1
+t "network change past the limit: status still error" grep -qx 'result=error' "$STATUS"
+t "network change past the limit: failing= names the server" grep -qx 'failing=a in /work/proj' "$STATUS"
+t "network change past the limit: count kept, wait back to 60 s" grep -q 'level=ERROR message="reconnect keeps failing" server="a".*attempts="4" retry_in="60s"' "$LOG"
+OMR_NOW=1461 run
+t "after a network change the delay doubles again" grep -q 'attempts="5" retry_in="120s"' "$LOG"
+OMR_NOW=1581 run   # with a reset count, this 3rd try after the change would notify again
+t "network change past the limit: one notification in total" test "$(wc -l < "$C/notes" | tr -d ' ')" = 1
+
+# --- a 2-value backoff file (written before the network-change fix) still works ---
+setup legacy; mcp a:failed; export OMR_ERROR_AFTER=3 OMR_NOTIFY=0
+for now in 1000 1100 1300; do OMR_NOW=$now run; done
+for f in "$OMR_STATE_DIR"/backoff-*; do read -r n next _ < "$f"; echo "$n $next" > "$f"; done
+OMR_NOW=1400 run
+t "2-value file: waits until its time" test "$(connects)" = 3
+OMR_NOW=1540 run
+t "2-value file: delay from the full count" grep -q 'attempts="4" retry_in="480s"' "$LOG"
+
 # --- a folder opencode no longer loads does not keep the result at error ---
 setup evict; mcp a:failed; export OMR_NOTIFY=0
 for now in 1000 1100 1300; do OMR_NOW=$now run; done

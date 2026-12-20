@@ -114,22 +114,35 @@ api_gone() { case "$API_ERR" in *"404"*) [ -z "$API_OUT" ] ;; *) return 1 ;; esa
 uri() { jq -rn --arg v "$1" '$v|@uri'; }
 key_of() { printf '%s|%s' "$1" "$2" | cksum | tr ' ' '-'; }
 
-# Backoff state, one file per (directory, server): "<failed attempts> <next allowed epoch>".
+# Backoff state, one file per (directory, server):
+#   "<failed attempts> <next allowed epoch> <attempts at the last network change>"
+# The attempt count decides WARN vs ERROR; the delay doubles per attempt since the last
+# network change. Files from before the third field read it as 0.
 backoff_due() {
-  local f="$STATE_DIR/backoff-$1" n next
+  local f="$STATE_DIR/backoff-$1" n next base
   [ -f "$f" ] || return 0
-  read -r n next < "$f" || return 0
+  read -r n next base < "$f" || return 0
   [ "$(now)" -ge "${next:-0}" ]
 }
-backoff_count() { local f="$STATE_DIR/backoff-$1" n next; [ -f "$f" ] && read -r n next < "$f" && echo "${n:-0}" || echo 0; }
+backoff_count() { local f="$STATE_DIR/backoff-$1" n next base; [ -f "$f" ] && read -r n next base < "$f" && echo "${n:-0}" || echo 0; }
 backoff_fail() {
-  local n delay i=1
-  n=$(( $(backoff_count "$1") + 1 ))
+  local f="$STATE_DIR/backoff-$1" n=0 next base=0 delay i=1
+  [ -f "$f" ] && read -r n next base < "$f"
+  n=$(( ${n:-0} + 1 )); base="${base:-0}"
   delay="$BASE_DELAY"
-  while [ "$i" -lt "$n" ] && [ "$delay" -lt "$MAX_DELAY" ]; do delay=$((delay * 2)); i=$((i + 1)); done
+  while [ "$i" -lt "$((n - base))" ] && [ "$delay" -lt "$MAX_DELAY" ]; do delay=$((delay * 2)); i=$((i + 1)); done
   [ "$delay" -gt "$MAX_DELAY" ] && delay="$MAX_DELAY"
-  echo "$n $(( $(now) + delay ))" > "$STATE_DIR/backoff-$1"
+  echo "$n $(( $(now) + delay )) $base" > "$f"
   echo "$n $delay"
+}
+# backoff_net_reset: a new network makes every server due now and restarts its delay
+# ladder, but keeps its attempt count, so a server past ERROR_AFTER stays an error.
+backoff_net_reset() {
+  local f n next base
+  for f in "$STATE_DIR"/backoff-*; do
+    [ -f "$f" ] || continue
+    if read -r n next base < "$f" && [ -n "$n" ]; then echo "$n 0 $n" > "$f"; else rm -f "$f"; fi
+  done
 }
 backoff_clear() { rm -f "$STATE_DIR/backoff-$1"; }
 
@@ -158,7 +171,7 @@ log_once "service=$SVC_PID" INFO "opencode service found" pid="$SVC_PID"
 NET_ID="${OMR_NET_ID:-$(scutil --nwi 2>/dev/null | cksum | tr ' ' '-')}"
 if [ "$NET_ID" != "$(cat "$STATE_DIR/net-id" 2>/dev/null)" ]; then
   printf '%s' "$NET_ID" > "$STATE_DIR/net-id"
-  rm -f "$STATE_DIR"/backoff-*
+  backoff_net_reset
   log INFO "network changed, backoff reset"
 fi
 
