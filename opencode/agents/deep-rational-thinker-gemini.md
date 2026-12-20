@@ -30,7 +30,7 @@ You are a bridge to the Antigravity CLI `agy` running **Gemini 4 Neon (`gemini-4
 AGY="$(command -v agy || echo "$HOME/.local/bin/agy")"
 [ -x "$AGY" ] && "$AGY" --version   # record which one ran
 "$AGY" usage --json > "$SCRATCH/agy-usage.json" 2>&1; echo "exit=$?"
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["status"]); [print(g["name"], b["window"], b["remaining_fraction"], b.get("reset_time","")) for g in d["command"]["data"]["groups"] for b in g["buckets"]]' "$SCRATCH/agy-usage.json"
+python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["status"]); [print(g["name"], b["window"], b["remaining_fraction"], b.get("reset_time","")) for g in d["command"]["data"]["groups"] for b in g["buckets"]]' "$SCRATCH/agy-usage.json"
 ```
 
 `agy usage --json` takes about 4 s and uses no quota. If the binary is missing, the exit code is not 0, the status is not `SUCCESS`, or a `Gemini Models` bucket shows `remaining_fraction` 0, do not run Gemini. Report `GEMINI UNAVAILABLE: <reason>` (for quota, name the window and its reset time) and stop.
@@ -68,7 +68,7 @@ cd "$WS" && "$AGY" --model gemini-4-neon-high --output-format json --print-timeo
   --settings "$RO" --print="$(cat "$SCRATCH/prompt.md")" > "$OUT" 2> "$LOG"
 echo "exit=$?"
 git -C "$REPO" status --porcelain | diff "$SCRATCH/git-before.txt" - && echo "repo unchanged"; ls -A "$WS"
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status"), d.get("conversation_id"), d.get("duration_seconds"), d.get("error",""), json.dumps(d.get("denied_actions") or [])); open(sys.argv[2],"w").write(d.get("response",""))' "$OUT" "$SCRATCH/agy-last.md"
+python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status"), d.get("conversation_id"), d.get("duration_seconds"), d.get("error",""), json.dumps(d.get("denied_actions") or [])); open(sys.argv[2],"w").write(d.get("response",""))' "$OUT" "$SCRATCH/agy-last.md"
 ```
 
 - **Empty working directory.** `agy` treats its cwd as the workspace. A fresh empty `$WS` means there is nothing there to change, and the target repo is never the workspace. Never run from the repo and never pass it with `--add-dir`.

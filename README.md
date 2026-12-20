@@ -19,7 +19,7 @@ commit, and push.
 | `claude/mods/anchor-band` | `~/.claude/mods/anchor-band` | Desktop app band that shows the folder and task anchor from `statusline-command.sh`. Hidden in the terminal. Loaded through `CLAUDE_CODE_PLUGIN_DIRS` in `settings.json` |
 | `claude/agents/*.md` | `~/.claude/agents/*.md` | All agents are copied |
 | `claude/skills/{park,claim-task,promote-to-shared}` | `~/.claude/skills/...` | Hand-written skills that live in `~/.claude/skills` |
-| `dot-agents/skills/` | `~/.agents/skills/` | Skills installed with the `skills` CLI, plus 4 hand-written ones. `~/.claude/skills/<name>` gets a relative symlink to each |
+| `dot-agents/skills/` | `~/.agents/skills/` | Skills installed with the `skills` CLI, plus 6 hand-written ones. `~/.claude/skills/<name>` gets a relative symlink to each |
 | `dot-agents/.skill-lock.json` | `~/.agents/.skill-lock.json` | Lets `npx skills update` keep working |
 | `ghostty/config.ghostty` | `~/Library/Application Support/com.mitchellh.ghostty/config.ghostty` | macOS path. Needs the `font-monaspace` cask |
 | `ghostty/themes/opencode` | `~/.config/ghostty/themes/opencode` | Colors from OpenCode's built-in theme |
