@@ -5,16 +5,9 @@ description: Review a diff since a fixed point with Claude and Gemini 4 Neon in 
 
 # Cross review
 
-Two reviewers check the same diff in parallel: `code-reviewer` (Claude Opus) and `code-reviewer-gemini` (Gemini 4 Neon through `agy`). They get the same prompt and the same context pack. They never see each other's output. This skill runs in the main session: it builds the inputs, merges the two reports, and computes the verdict.
+Two reviewers check the same diff in parallel: `code-reviewer` (Claude Opus) and `code-reviewer-gemini` (Gemini 4 Neon through `agy`). They get the same prompt and the same context pack. They never see each other's output. This skill runs in the main session: it builds the inputs, merges the two reports, and computes the verdict. Do not move it into a runner agent: a runner would summarize away the disagreement, and subagents cannot ask the user.
 
-Why the main session and not a runner agent: a runner would summarize away the disagreement, and subagents cannot ask the user.
-
-Paths used below:
-
-- Default brief: `~/.agents/skills/cross-review/references/brief.md`. Pass it expanded (`$HOME/...`), because Gemini cannot expand `~`.
-- Pack script: `~/.agents/skills/cross-review/scripts/build-pack.sh`.
-- Spot-check script: `~/.agents/skills/cross-review/scripts/spot-check.py`.
-- Run log: `~/.local/state/cross-review/runs.jsonl`.
+The default brief is `~/.agents/skills/cross-review/references/brief.md`. Pass it expanded (`$HOME/...`), because Gemini cannot expand `~`.
 
 The Bash tool keeps no variables between calls. Every block below sets the variables it uses at its top. Replace each `<...>` with the real value.
 
@@ -22,7 +15,7 @@ The Bash tool keeps no variables between calls. Every block below sets the varia
 
 1. Use the fixed point the user gave (a commit, branch, tag, or `HEAD~5`).
 2. If they gave none, ask. Suggest `origin/main` after `git fetch`.
-3. Check it before you spawn anything. A bad ref, a missing merge-base, or an empty diff fails here, not inside two agents.
+3. Check it before you spawn anything:
 
 ```bash
 REPO="$(git rev-parse --show-toplevel)"; REF="<ref>"; echo "REPO=$REPO"
@@ -38,8 +31,8 @@ Stop when the ref does not resolve, when there is no merge-base, or when both th
 
 **Spec**, in this order:
 
-1. A ticket or issue id in the commit messages (`git -C "$REPO" log "$REF..HEAD"`). Fetch it with the tracker tool you have, and save the text to a file.
-2. A path the user gave.
+1. A path the user gave.
+2. A ticket or issue id in the commit messages (`git -C "$REPO" log "$REF..HEAD"`). Fetch it with the tracker tool you have, and save the text to a file.
 3. A plan under `docs/plans/` (or `docs/`, `specs/`) that matches the branch or the feature.
 4. Else ask the user. They may say there is none. Then the reviewers write "no spec available".
 
@@ -49,7 +42,7 @@ Never build a spec from the code.
 
 ## 3. Build the context pack once
 
-Build one pack with the shared script, so both reviewers get the same inputs. The script checks the ref, the merge-base, and the diff again. It prints the pack path, or `build-pack: <reason>` on failure.
+Build one pack for both reviewers. The script prints the pack path, or `build-pack: <reason>` on failure.
 
 ```bash
 REPO="<REPO from step 1>"; REF="<ref>"; SPEC="<spec path, or empty>"
@@ -60,7 +53,7 @@ elif [ -n "$SPEC" ]; then bash "$BUILD" --repo "$REPO" --ref "$REF" --out "$SCRA
 else bash "$BUILD" --repo "$REPO" --ref "$REF" --out "$SCRATCH/pack"; fi
 ```
 
-Write the `SCRATCH` path down. The pack has `diff.patch` (tracked changes only), `untracked.txt` and `changed-files.txt` (absolute paths), `deleted-files.txt` (repo-relative), `commits.txt`, `meta.txt`, `symbols.txt`, `callers.txt`, and `spec.md` when a spec was given. Both reviewers share the pack and treat it as read-only. Each writes only its own files in the scratch dir: `claude-*` and `gemini-*`. `diff.patch` leaves out untracked files; both reviewers read them through `untracked.txt`. The callers search is best effort and capped. Add any other file the reviewers need to the pack (for example check results; see "Inside another review skill").
+Write the `SCRATCH` path down. The top of `build-pack.sh` lists the pack files. Both reviewers share the pack and treat it as read-only. Each writes only its own files in the scratch dir: `claude-*` and `gemini-*`. Add any other file the reviewers need to the pack (for example check results; see "Inside another review skill").
 
 ## 4. Spawn both reviewers in parallel
 
@@ -84,13 +77,20 @@ Never show one reviewer the other's output. Never send a follow-up that quotes t
 
 If `code-reviewer-gemini` returns `GEMINI UNAVAILABLE`, or `code-reviewer` fails or returns `REVIEW NOT RUN:`, see step 7. Do not retry either one.
 
+**`READ-ONLY VIOLATION:`.** Either reviewer may put a line `READ-ONLY VIOLATION: <changes>` in its final message. It means the repo changed during the review. The Gemini bridge puts it second when a `GEMINI UNAVAILABLE:` line is first.
+
+- Show the violation first in the report, above the verdict line. Name the reviewer that reported it, and list the changes it gave.
+- Keep and merge the findings as usual. Compute the verdict as usual.
+- Find the source before you blame a model. The two reviewers run at the same time, and `code-reviewer` runs the repo's tests. So a change that one reviewer sees may come from the other. Check the listed changes with `git -C "$REPO" status` and `git -C "$REPO" diff`.
+- The next action is to check the change and undo it. Write no MR draft (step 9) while the change is not resolved.
+
 ## 5. Merge the two reports
 
 1. **Tag each finding** by source: `C` (Claude only), `G` (Gemini only), or `C+G` (both).
 2. **Merge findings with the same root cause** into one, tagged `C+G`. Keep every id from both sides (for example `B2/B1`). Same file and line alone is not the same root cause. When unsure, keep them apart.
 3. **Keep each tag with its side.** On a `C+G` finding, a tag that both sides carry stays plain (`Unverifiable`). A tag that only one side carries is shown with that side, for example `Unverifiable (G only)` or `Pre-existing (C only)`. A one-side tag removes only that side from the verdict (step 6), not the whole finding.
 4. **When the merged sides differ in severity:** show both, for example `P1 (C) / P2 (G)`. Keep each side's own severity, evidence type, and tags. Step 6 judges each side on its own.
-5. **Spot-check every `file:line`** in both files with the shared script (below). It reads the file and line values in Python, so no value from a reviewer reaches the shell. It checks that the path is in the repo and that the line exists (at the merge-base for a deleted file). It prints each finding's evidence next to the cited lines, and adds the tag `UNVERIFIED REFERENCE` to each mismatch in the JSON file. The script clears the tag when a reference now checks out, so mark evidence mismatches by hand only after the last script run. Then compare each `quoted` finding's evidence with the printed lines, and mark a mismatch `UNVERIFIED REFERENCE` too. Never drop a finding. A side with `quoted` evidence and `UNVERIFIED REFERENCE` counts as `inferred`.
+5. **Spot-check every `file:line`** in both files with the shared script (below). It prints each finding's evidence next to the cited lines. It adds the tag `UNVERIFIED REFERENCE` to each mismatch in the JSON file, and clears the tag when a reference now checks out. So mark evidence mismatches by hand only after the last script run. Then compare each `quoted` finding's evidence with the printed lines, and mark a mismatch `UNVERIFIED REFERENCE` too. Never drop a finding. A side with `quoted` evidence and `UNVERIFIED REFERENCE` counts as `inferred`.
 6. Combine the two change summaries, "Checked and found fine", "Not checked", `spec_note`, and `omitted`. Keep a disagreement visible: write what each side said.
 
 Run the spot-check once per file:
@@ -103,11 +103,11 @@ else for f in "$SCRATCH/claude-findings.json" "$SCRATCH/gemini-findings.json"; d
   if [ -f "$f" ]; then python3 -I "$SPOT" --findings "$f" --pack "$PACK"; else echo "NO FILE: $f"; fi; done; fi
 ```
 
-When the script is missing, check each reference by hand with `sed -n 'N,Mp' <file>`, and say in the report that the script was missing.
+When the script is missing, check each reference by hand with `sed -n 'N,Mp' "<file>"`, and say in the report that the script was missing.
 
 ## 6. Compute the verdict
 
-The verdict is rule-based. You compute it here. Never take a verdict from a reviewer.
+You compute the verdict here, from the rules below. Never take a verdict from a reviewer.
 
 Judge each side of a finding on its own. A `C` or `G` finding has one side. A `C+G` finding has two.
 
@@ -146,7 +146,7 @@ Never replace a failed reviewer with another run of the other model and call it 
 
 Follow the user's Output Style in their `AGENTS.md`. Show, in this order:
 
-1. **Verdict line first**, with the reviewers: for example `Needs Changes · Claude + Gemini` or `LGTM · 2 optional (P3) · Claude only (Gemini unavailable: quota)`.
+1. **Verdict line first** (only a `READ-ONLY VIOLATION` goes above it; see step 4), with the reviewers: for example `Needs Changes · Claude + Gemini` or `LGTM · 2 optional (P3) · Claude only (Gemini unavailable: quota)`.
 2. **Change summary** (4 to 8 lines).
 3. **Findings by section**: Spec, Correctness, Impact, Tests & safety, Standards. For each finding: the source tag (`C`, `G`, `C+G`), the ids, the severity, the evidence type (`quoted` or `inferred`), `file:line`, the problem, why, impact, and the fix direction. Mark `UNVERIFIED REFERENCE` where it applies. Tagged findings (Pre-existing, Unverifiable, Question) go last in their section.
 4. **Checked and found fine.**
@@ -165,7 +165,7 @@ This skill only drafts. It never posts to GitLab or GitHub.
 
 ## 10. PoC (proof of concept) run log
 
-After each run, append one JSON line to `~/.local/state/cross-review/runs.jsonl`. Never write code or finding text into it.
+After each run, append one JSON line to the run log, `~/.local/state/cross-review/runs.jsonl`. Never write code or finding text into it.
 
 ```bash
 mkdir -p "$HOME/.local/state/cross-review"
