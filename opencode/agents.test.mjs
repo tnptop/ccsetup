@@ -177,8 +177,8 @@ try {
 }
 
 const config = JSON.parse(read("opencode/opencode.json"))
-assert.equal(config.model, "claude-agent/opus")
-assert.equal(config.agents.build.model, "claude-agent/opus#high")
-assert.equal(config.agents.plan.model, "claude-agent/opus#high")
+assert.equal(config.model, "claude-agent/claude-opus-5-5")
+assert.equal(config.agents.build.model, "claude-agent/claude-opus-5-5#high")
+assert.equal(config.agents.plan.model, "claude-agent/claude-opus-5-5#high")
 
 console.log("agents tests passed")
