@@ -1,8 +1,8 @@
 {
-  "model": "claude-agent/opus",
+  "model": "claude-agent/claude-opus-5-5",
   "agents": {
-    "build": { "model": "claude-agent/opus#high" },
-    "plan": { "model": "claude-agent/opus#high" }
+    "build": { "model": "claude-agent/claude-opus-5-5#high" },
+    "plan": { "model": "claude-agent/claude-opus-5-5#high" }
   },
   "permissions": [
     { "action": "shell", "resource": "git push *", "effect": "ask" }

@@ -19,7 +19,7 @@ commit, and push.
 | `claude/mods/anchor-band` | `~/.claude/mods/anchor-band` | Desktop app band that shows the folder and task anchor from `statusline-command.sh`. Hidden in the terminal. Loaded through `CLAUDE_CODE_PLUGIN_DIRS` in `settings.json` |
 | `claude/agents/*.md` | `~/.claude/agents/*.md` | All agents are copied |
 | `claude/skills/{park,claim-task,promote-to-shared}` | `~/.claude/skills/...` | Hand-written skills that live in `~/.claude/skills` |
-| `dot-agents/skills/` | `~/.agents/skills/` | Skills installed with the `skills` CLI, plus 4 hand-written ones. `~/.claude/skills/<name>` gets a relative symlink to each |
+| `dot-agents/skills/` | `~/.agents/skills/` | Skills installed with the `skills` CLI, plus 6 hand-written ones. `~/.claude/skills/<name>` gets a relative symlink to each |
 | `dot-agents/.skill-lock.json` | `~/.agents/.skill-lock.json` | Lets `npx skills update` keep working |
 | `ghostty/config.ghostty` | `~/Library/Application Support/com.mitchellh.ghostty/config.ghostty` | macOS path. Needs the `font-monaspace` cask |
 | `ghostty/themes/opencode` | `~/.config/ghostty/themes/opencode` | Colors from OpenCode's built-in theme |
@@ -108,7 +108,7 @@ OpenCode's Claude Agent provider ignores `~/.claude/settings.json` and turns Cla
 This touches only `~/.config/opencode`, plus one LaunchAgent on macOS:
 
 - `opencode/opencode.json` holds `model`, `agents`, `permissions` and `policies` (OpenCode v2 format). Install merges those four keys into the live file and keeps everything else, such as providers. `sync` and `promote` copy only those four keys back.
-- The default model is set twice. The root `model` cannot carry an effort level, so `agents.build` and `agents.plan` select `claude-agent/opus#high`.
+- The default model is set twice. The root `model` cannot carry an effort level, so `agents.build` and `agents.plan` select `claude-agent/claude-opus-5-5#high`.
 - `opencode/agents/` holds the OpenCode versions of `claude/agents/`. Keep the description and prompt the same in both; only the settings above them differ. Check with `node opencode/agents.test.mjs`.
 - `opencode/plugins/ccsetup-guardrails.js` runs `block-dangerous-git.sh` and `push-gate.sh` on shell calls, and `token-limit.sh` on write and edit calls. Install copies them from `claude/hooks/` to `~/.config/opencode/guardrails/`, so this works on a machine whatever its `~/.claude` holds. `sync` skips those copies: edit the scripts in `claude/hooks/`, then install again. It blocks if a script or `jq` is missing, or if a script fails. On Windows, it runs the scripts with Git Bash: `CCSETUP_BASH` if you set it, else `bin\bash.exe` in the Git for Windows folder found from `git --exec-path`. It does not use the `bash` on the Windows PATH, because that is often the WSL launcher. It blocks if Git Bash is not found.
 - `opencode/plugins/verbosity-toggle/` makes `ctrl+y` switch transcript verbosity between low and medium. It edits `session.verbosity` in `~/.config/opencode/cli.json`. Test with `node opencode/verbosity-toggle.test.mjs`.
@@ -119,7 +119,7 @@ This touches only `~/.config/opencode`, plus one LaunchAgent on macOS:
   - Install copies `mcp-reconnect.sh` to `~/.config/opencode/mcp-reconnect/`. It copies the LaunchAgent `com.ccsetup.opencode-mcp-reconnect.plist` to `~/Library/LaunchAgents/` and loads it. It reloads the agent only when the plist changed.
   - The agent runs the script every 60 seconds, at login, and when the network changes. The script asks the running OpenCode service for each open folder and its MCP servers. It reconnects only servers with the status `failed`. A server you disconnect in `/mcps` has the status `disabled`, so it stays off.
   - It never starts the service. It first checks the `pid` in `~/.local/state/opencode/service.json`, because `opencode api` starts a service when none runs.
-  - A server that fails again waits longer before the next try: 60 seconds, then twice as long each time, up to 30 minutes. A network change resets the wait.
+  - A server that fails again waits longer before the next try: 60 seconds, then twice as long each time, up to 30 minutes. A network change makes the next try happen at once, and the wait starts again at 60 seconds. The count of failed tries stays, so a server that still fails after a network change stays an error.
   - It fails loudly. Each action and error is one `key=value` line in `~/Library/Logs/ccsetup/opencode-mcp-reconnect.log`. Each `ERROR` line has a `hint=` that names the fix. `opencode-mcp-reconnect.status` in the same folder holds the last run's result. Its `failing=` line names each server that still fails after 5 tries, and its folder; while that line is not empty, the result stays `error`, also between retries. The exit code is 1 after an error, so `launchctl print gui/$(id -u)/com.ccsetup.opencode-mcp-reconnect` shows it. A macOS notification appears once when the result changes to error, and again only after the result was ok in between. Errors include: 5 failed tries in a row for one server, a server that needs sign-in, and a missing OpenCode API endpoint (OpenCode changed its API).
   - `./install.sh --check` shows whether the agent is loaded and prints the last status. Test with `bash opencode/mcp-reconnect.test.sh`.
 
