@@ -7,6 +7,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$DIR/build-pack.sh"; SPOT="$DIR/spot-check.py"; RUN="$DIR/run-gemini.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+# The user's git config may sign commits and tags. With tag.gpgsign on, `git tag` asks
+# for a message and fails. Turn both off for every git call in this file, the fake agy too.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false \
+  GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false
 
 N=0; FAILED=0
 t() { # t <note> <command...>: PASS when the command succeeds
