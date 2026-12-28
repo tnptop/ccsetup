@@ -1,0 +1,3 @@
+#!/bin/bash
+# next [N] [-n|--dry-run]: run the command from the agent's last reply (not a push). The logic is in claude/bin/handoff.mjs.
+exec node "$HOME/.claude/bin/handoff.mjs" next "$@"
