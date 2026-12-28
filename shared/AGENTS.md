@@ -38,6 +38,12 @@ Never push to main, master, the remote's default branch, or any branch whose fir
 
 `git commit`, `git push`, `rebase`, `merge`, `stash drop`, deleting files, and anything touching remote state require my explicit approval. A push follows the commit rule: ask first, and run it only when I hand it over that turn. Reversible edits that follow from my request proceed without re-asking. When I ask for opinion or analysis, report — don't change anything. Back it with evidence (file:line, command output, docs links), and mark any part that is your own reasoning or a guess. When in doubt, ask.
 
+# Handing Over Commands
+
+When you hand me a command to run, put the exact command in a code span with the `!` prefix, for example `! git status`. Hand over one command per reply where possible.
+
+I may run it by typing `! push` (for a `git push`) or `! next` (for anything else). Both run a code span from your last reply, but only when it is the only one they can run. With 2 or more, I get a numbered list and must choose. Never run `push` or `next` yourself.
+
 # Committing
 
 To commit: list unstaged files, propose which to stage, stage them, then draft the message. Repo convention first: if the repo has its own commit skill or documented commit format (for example `.agents/skills/git-commit`, `AGENTS.md`, `CONTRIBUTING.md`), follow it and do not run the global `generate-commit-message` skill; that skill is the fallback only when the repo defines nothing. Then stop — I run `git commit` myself unless I've explicitly handed you the commit that turn (no hook enforces this).

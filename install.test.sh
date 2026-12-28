@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runnable check for the skill prune in install.sh. Usage: bash install.test.sh
+# Runnable check for install.sh: skill prune, rollback, the push / next tools, launchd. Usage: bash install.test.sh
 # Builds a throwaway HOME and a fixture repo (a copy of install.sh plus a skill lock).
 # Never touches the real $HOME. INSTALL_SH=<path> tests another copy of the script.
 
@@ -97,6 +97,19 @@ t "existing target kept" test "$(cat "$H/.agents/skills/gone/SKILL.md")" = new
 t "existing target logged as skip" grep -q "skip $H/.agents/skills/gone" <<< "$OUT"
 t "skipped skill stays in the backup" test -n "$(find "$H/.claude/backups" -path '*/skills-removed/gone/SKILL.md')"
 t "skip creates no ~/.agents/skills-removed" test ! -e "$H/.agents/skills-removed"
+
+# --- push / next: the wrappers go to ~/.local/bin and stay executable, the logic to ~/.claude/bin ---
+mkdir -p "$FX/claude/bin"
+cp -p "$(dirname "$INSTALL_SH")"/claude/bin/{push,next,handoff.mjs} "$FX/claude/bin/"
+H="$TMP/home-tools"; mkdir -p "$H"
+(export HOME="$H"; set --; source "$FX/install.sh"; set +e
+  while IFS='|' read -r src dst; do case "$src" in claude/bin/*) copy "$REPO/$src" "$dst" ;; esac; done < <(pairs)) >/dev/null 2>&1
+t "push and next installed, executable" test -x "$H/.local/bin/push" -a -x "$H/.local/bin/next"
+t "handoff.mjs installed" cmp -s "$FX/claude/bin/handoff.mjs" "$H/.claude/bin/handoff.mjs"
+t "installed push reaches handoff.mjs" grep -q "no session transcript" <<< "$(cd "$H" && HOME="$H" CLAUDE_CONFIG_DIR='' CLAUDE_CODE_SESSION_ID='' bash "$H/.local/bin/push" 2>&1)"
+echo '# changed at home' >> "$H/.local/bin/next"
+HOME="$H" bash "$FX/install.sh" promote "$H/.local/bin/next" >/dev/null 2>&1
+t "promote copies ~/.local/bin/next back" grep -q 'changed at home' "$FX/claude/bin/next"
 
 # --- launchd: the MCP reconnect LaunchAgent loads, reloads only on change, never on Linux ---
 # Fake launchctl: `print` succeeds while $LC/loaded exists; every call is logged to $LC/calls.

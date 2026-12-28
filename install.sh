@@ -23,6 +23,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE="$HOME/.claude"
 AGENTS="$HOME/.agents"
 OPENCODE="$HOME/.config/opencode"
+LOCAL_BIN="$HOME/.local/bin"
 GEMINI_DIR="$HOME/.gemini"   # Antigravity CLI (agy) reads its global rules from here
 GHOSTTY_CONFIG="$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 GHOSTTY_THEME="$HOME/.config/ghostty/themes/opencode"
@@ -137,6 +138,9 @@ pairs() {
   echo "claude/statusline-command.sh|$CLAUDE/statusline-command.sh"
   echo "claude/hooks|$CLAUDE/hooks"
   echo "claude/mods|$CLAUDE/mods"
+  echo "claude/bin/handoff.mjs|$CLAUDE/bin/handoff.mjs"
+  echo "claude/bin/push|$LOCAL_BIN/push"
+  echo "claude/bin/next|$LOCAL_BIN/next"
   echo "dot-agents/skills|$AGENTS/skills"
   echo "dot-agents/.skill-lock.json|$AGENTS/.skill-lock.json"
   echo "workspace/colleague-output-style.md|$HOME/workspace/colleague-output-style.md"
@@ -255,6 +259,8 @@ promote accepts one of these (absolute, ~/-prefixed, or the repo-relative form):
   $CLAUDE/statusline-command.sh    <-> claude/statusline-command.sh
   $CLAUDE/hooks/<name>             <-> claude/hooks/<name>
   $CLAUDE/mods/<name>              <-> claude/mods/<name>
+  $CLAUDE/bin/handoff.mjs          <-> claude/bin/handoff.mjs
+  $LOCAL_BIN/{push,next}           <-> claude/bin/{push,next}
   $CLAUDE/agents/<name>.md         <-> claude/agents/<name>.md
   $CLAUDE/skills/<name>            <-> claude/skills/<name>  (real dir, not a symlink)
   $AGENTS/skills/<name>            <-> dot-agents/skills/<name>
@@ -289,6 +295,9 @@ promote_resolve() {
     "$CLAUDE/statusline-command.sh")   PR_REPO="claude/statusline-command.sh" ;;
     "$CLAUDE/hooks/"*|"$CLAUDE/mods/"*)
       PR_REPO="claude/${p#"$CLAUDE"/}" ;;
+    "$CLAUDE/bin/handoff.mjs")         PR_REPO="claude/bin/handoff.mjs" ;;
+    "$LOCAL_BIN/push"|"$LOCAL_BIN/next")
+      PR_REPO="claude/bin/${p##*/}" ;;
     "$CLAUDE/agents/"*.md)
       name="${p#"$CLAUDE"/agents/}"; PR_REPO="claude/agents/$name" ;;
     "$CLAUDE/skills/"*)
@@ -322,6 +331,7 @@ promote_resolve() {
     claude/settings.json)              PR_REPO="$p" ;;
     claude/statusline-command.sh)      PR_REPO="$p" ;;
     claude/hooks/*|claude/mods/*)      PR_REPO="$p" ;;
+    claude/bin/handoff.mjs|claude/bin/push|claude/bin/next) PR_REPO="$p" ;;
     claude/agents/*.md)                PR_REPO="$p" ;;
     claude/skills/*)                   PR_REPO="$p" ;;
     dot-agents/skills/*)               PR_REPO="$p" ;;
@@ -340,6 +350,8 @@ promote_resolve() {
     claude/statusline-command.sh)   PR_HOME="$CLAUDE/statusline-command.sh" ;;
     claude/hooks/*|claude/mods/*)
       PR_HOME="$CLAUDE/${PR_REPO#claude/}" ;;
+    claude/bin/handoff.mjs)         PR_HOME="$CLAUDE/bin/handoff.mjs" ;;
+    claude/bin/push|claude/bin/next) PR_HOME="$LOCAL_BIN/${PR_REPO##*/}" ;;
     claude/agents/*.md)
       name="${PR_REPO#claude/agents/}"; PR_HOME="$CLAUDE/agents/$name" ;;
     claude/skills/*)

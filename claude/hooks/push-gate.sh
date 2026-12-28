@@ -1,7 +1,8 @@
 #!/bin/bash
 # Push gate for the Claude Code PreToolUse(Bash) hook. bash 3.2, jq, perl, git.
 # Test: bash claude/hooks/push-gate.test.sh
-# It covers the push rules only; block-dangerous-git.sh keeps reset --hard, clean, branch -D,
+# It covers the push rules, and keeps agents off the user's push / next tools (claude/bin);
+# block-dangerous-git.sh keeps reset --hard, clean, branch -D,
 # checkout . and restore .
 
 # Any failure must block. A hook that exits 1 is a non-blocking error: the push would run.
@@ -20,7 +21,7 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty') || exit 2
 SHAPE='[cd <absolute path> && ]git push [-u] [--force-with-lease] [--dry-run] origin <local-branch-name> [2>&1] [| tail -N]'
 block() { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
 
-case "$CMD" in *push*) ;; *) exit 0 ;; esac
+case "$CMD" in *push*|*next*|*handoff.mjs*) ;; *) exit 0 ;; esac
 
 # 1. Skeleton: drop heredoc bodies, quoted strings and comments. What is left is what the shell runs.
 #    A dropped heredoc leaves "<<" plus the rest of its line. Backslash-newline is joined last,
@@ -41,6 +42,23 @@ EVALWRAP='(^|[^A-Za-z0-9_.-])((ba|z|da)?sh[[:space:]]+-[a-z]*c|eval)([[:space:]]
 # A shell with a script file operand (bash x.sh) reads data from stdin, not a script: not matched.
 STDINSH='(^|[^A-Za-z0-9_.-])(ba|z|da)?sh([[:space:]]+[-+0-9>][^;&|]*)?[[:space:]]*<<|(^|[^|])\|&?[[:space:]]*([^[:space:];&|]*/)?(ba|z|da)?sh([[:space:]]*([;&|)<>]|$)|[[:space:]]+[-+0-9])'
 RAWPUSH='git[[:space:]].*push'
+
+# The user's push / next tools (claude/bin/handoff.mjs) run what an agent handed over, so an agent may
+# not run them. Blocked in command position only: at the start, or after ; & | ( { ` then do else !.
+# A NAME=value and a runner (node, bash, env, ...) in front are skipped. With a path, only the installed
+# copies (.local/bin/push, .local/bin/next) and any handoff.mjs count: node_modules/.bin/next is the
+# Next.js CLI and passes, like "npx next build".
+# Known limit, not caught: a quoted command word ("$HOME/.local/bin/push").
+PREFIX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*|([^[:space:];&|()]*/)?(node|bash|sh|zsh|env|command|exec|nohup|time))[[:space:]]+)*'
+TOOL="(push|next|([^][:space:];&|()<>\`\"']*/)?(\\.local/bin/(push|next)|handoff\\.mjs))"
+TOOLRUN='(^|[;&|({`]|(^|[[:space:]])(then|do|else|!)[[:space:]])[[:space:]]*'$PREFIX$TOOL'([[:space:];&|)<>`]|$)'
+# the same in the raw text, for sh -c / eval / a shell reading stdin
+RAWTOOL="(^|[;&|(\`\"'"$'\n'"])[[:space:]]*$PREFIX$TOOL([[:space:];&|)<>\`\"']|\$)"
+if [[ $SKEL =~ $TOOLRUN ]] ||
+  { { [[ $SKEL =~ $EVALWRAP ]] || [[ $SKEL =~ $STDINSH ]]; } && [[ $CMD =~ $RAWTOOL ]]; }; then
+  block "push and next are tools for the user, not for agents. Put the command in the reply as a code span with a ! prefix; the user runs it. (For the Next.js CLI use: npx next)"
+fi
+
 if [[ $SKEL =~ $DETECT ]]; then
   :
 elif { [[ $SKEL =~ $EVALWRAP ]] || [[ $SKEL =~ $STDINSH ]]; } && [[ $CMD =~ $RAWPUSH ]]; then
