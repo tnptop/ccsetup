@@ -181,6 +181,12 @@ test("a fenced block with several ! lines is several commands", () => {
   picks(reply("```\n! echo one\necho two\n```", "next", ["-n"]), "echo one\necho two")
   picks(reply("```\ngit fetch\n! git diff --quiet\n```", "next", ["-n"]), "git fetch\n! git diff --quiet")
 })
+test("next: push and next themselves are not candidates, also when installed on PATH", () => {
+  const env = { PATH: [path.join(home, ".local", "bin"), process.env.PATH].join(path.delimiter) }
+  const text = "Run `! echo hi`. Type `! next 2`, `push -n` or `~/.local/bin/next -n`. Expect `next works`."
+  picks(reply(text, "next", ["-n"], { env }), "echo hi")
+  picks(reply("Run `npx next build`.", "next", ["-n"], { env }), "npx next build")
+})
 
 // The last reply
 test("side chains and tool calls are skipped, blocks of one message are joined", () => {
@@ -305,7 +311,8 @@ test("a push to main is refused", () => {
 test("a blocked git command is refused", () => refuses(reply("`! git branch -D feat/parked`", "next"), /BLOCKED/))
 test("next does not run next", () => {
   const env = { PATH: `${path.join(home, ".local", "bin")}${path.delimiter}${process.env.PATH}` }
-  refuses(reply("`! next 2`", "next", [], { env }), /tools for the user/)
+  refuses(reply("`! next 2`", "next", [], { env }), /no command/)
+  refuses(reply("`! bash ~/.local/bin/next 2`", "next", [], { env }), /tools for the user/)
 })
 test("missing guardrail scripts refuse", () =>
   refuses(reply("`! git status`", "next", [], { env: { CCSETUP_HOOKS_DIR: path.join(tmp, "none") } }), /script is missing/))

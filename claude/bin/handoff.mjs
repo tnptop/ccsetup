@@ -228,6 +228,8 @@ function runnable(command, cwd) {
   for (let env; (env = rest.match(ENV_PREFIX)); ) rest = rest.slice(env[0].length)
   const word = rest.match(/^[^\s;&|]+/)?.[0]
   if (!word) return false
+  // These tools: replies say "type `! next 2`", which is not a command to hand over.
+  if (/^(?:.*\/\.local\/bin\/)?(?:push|next)$/.test(word)) return false
   // The execute bit keeps out paths of documents, which replies mention a lot.
   if (/[\\/]/.test(word)) return isExecutable(path.resolve(dir, expandHome(word)))
   // One word alone is a name in prose far more often than a command.
