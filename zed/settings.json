@@ -1,0 +1,207 @@
+{
+  "ui_font_family": "Monaspace Argon",
+  "ui_font_size": 15,
+  "ui_font_features": {
+    "liga": true,
+    "calt": true,
+    "ss01": true,
+    "ss02": true,
+    "ss03": true,
+    "ss04": true,
+    "ss05": true,
+    "ss06": true,
+    "ss07": true,
+    "ss08": true,
+    "ss09": true,
+    "ss10": true
+  },
+  "buffer_font_family": "Monaspace Argon",
+  "buffer_font_size": 14,
+  "buffer_font_features": {
+    "liga": true,
+    "calt": true,
+    "ss01": true,
+    "ss02": true,
+    "ss03": true,
+    "ss04": true,
+    "ss05": true,
+    "ss06": true,
+    "ss07": true,
+    "ss08": true,
+    "ss09": true,
+    "ss10": true
+  },
+  "buffer_line_height": {
+    "custom": 1.4
+  },
+  "agent_buffer_font_size": 14,
+  "theme": {
+    "mode": "dark",
+    "light": "One Light",
+    "dark": "Rex — Charcoal Atelier"
+  },
+  "icon_theme": "Lucide Night",
+  "vim_mode": true,
+  "vim": {
+    "toggle_relative_line_numbers": true
+  },
+  "terminal": {
+    "dock": "bottom",
+    "flexible": false,
+    "default_height": 320,
+    "starts_open": false,
+    "cursor_shape": "block",
+    "blinking": "on",
+    "max_scroll_history_lines": 50000,
+    "working_directory": "current_project_directory",
+    "font_features": {
+      "liga": true,
+      "calt": true,
+      "ss01": true,
+      "ss02": true,
+      "ss03": true,
+      "ss04": true,
+      "ss05": true,
+      "ss06": true,
+      "ss07": true,
+      "ss08": true,
+      "ss09": true,
+      "ss10": true
+    },
+    "font_family": "Monaspace Argon"
+  },
+  "minimap": {
+    "show": "always"
+  },
+  "show_wrap_guides": false,
+  "scrollbar": {
+    "show": "system"
+  },
+  "project_panel": {
+    "dock": "left",
+    "default_width": 260,
+    "auto_reveal_entries": true,
+    "auto_fold_dirs": true,
+    "git_status": true,
+    "show_diagnostics": "errors",
+    "folder_indicator": "icon",
+    "indent_guides": {
+      "show": "always"
+    },
+    "scrollbar": {
+      "show": "auto"
+    }
+  },
+  "tabs": {
+    "file_icons": true,
+    "git_status": true,
+    "show_diagnostics": "errors"
+  },
+  "git": {
+    "inline_blame": {
+      "enabled": true,
+      "location": "inline",
+      "delay_ms": 1000
+    }
+  },
+  "git_panel": {
+    "dock": "left"
+  },
+  "sticky_scroll": {
+    "enabled": true
+  },
+  "always_treat_brackets_as_autoclosed": true,
+  "auto_signature_help": true,
+  "diagnostics_max_severity": "warning",
+  "diagnostics": {
+    "include_warnings": true,
+    "inline": {
+      "enabled": true,
+      "update_debounce_ms": 500,
+      "max_severity": "error"
+    }
+  },
+  "inlay_hints": {
+    "enabled": true,
+    "show_type_hints": false,
+    "show_parameter_hints": true,
+    "show_value_hints": false,
+    "show_other_hints": false
+  },
+  "autosave": "on_focus_change",
+  "format_on_save": "on",
+  "remove_trailing_whitespace_on_save": true,
+  "ensure_final_newline_on_save": true,
+  "tab_size": 4,
+  "hard_tabs": false,
+  "languages": {
+    "JavaScript": {
+      "tab_size": 2,
+      "code_actions_on_format": {
+        "source.fixAll.eslint": true
+      }
+    },
+    "TypeScript": {
+      "tab_size": 2,
+      "code_actions_on_format": {
+        "source.fixAll.eslint": true
+      }
+    },
+    "TSX": {
+      "tab_size": 2,
+      "code_actions_on_format": {
+        "source.fixAll.eslint": true
+      }
+    },
+    "JSON": {
+      "tab_size": 2
+    },
+    "JSONC": {
+      "tab_size": 2
+    },
+    "HTML": {
+      "tab_size": 2
+    },
+    "CSS": {
+      "tab_size": 2
+    },
+    "YAML": {
+      "tab_size": 2
+    },
+    "Python": {
+      "tab_size": 4
+    },
+    "Rust": {
+      "tab_size": 4
+    },
+    "Go": {
+      "hard_tabs": true
+    },
+    "Make": {
+      "hard_tabs": true
+    }
+  },
+  "confirm_quit": true,
+  "restore_on_startup": "last_session",
+  "default_open_behavior": "new_window",
+  "cli_default_open_behavior": "new_window",
+  "agent": {
+    "dock": "right",
+    "flexible": false,
+    "default_width": 480
+  },
+  "session": {
+    "trust_all_worktrees": false
+  },
+  "telemetry": {
+    "metrics": false
+  },
+  "edit_predictions": {
+    "allow_data_collection": "no"
+  },
+  "auto_install_extensions": {
+    "lucide-icons": true,
+    "html": true,
+    "emmet": true
+  }
+}

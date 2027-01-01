@@ -1,0 +1,36 @@
+[
+  {
+    "context": "Editor && vim_mode == normal && !menu",
+    "bindings": {
+      "space e": "project_panel::ToggleFocus",
+      "space f f": "file_finder::Toggle",
+      "space s g": "pane::DeploySearch",
+      "space b d": [
+        "pane::CloseActiveItem",
+        {
+          "close_pinned": false
+        }
+      ],
+      "space c a": "editor::ToggleCodeActions",
+      "space c r": "editor::Rename",
+      "space g g": "git_panel::ToggleFocus",
+      "space w": "workspace::Save",
+      "space q": [
+        "pane::CloseActiveItem",
+        {
+          "close_pinned": false
+        }
+      ],
+      "space /": "pane::DeploySearch",
+      "space space": "file_finder::Toggle",
+      "space v": "pane::SplitRight",
+      "space s h": "pane::SplitDown"
+    }
+  },
+  {
+    "context": "Editor && vim_mode == insert",
+    "bindings": {
+      "j k": "vim::NormalBefore"
+    }
+  }
+]
