@@ -1,6 +1,6 @@
 [
   {
-    "context": "Editor && vim_mode == normal && !VimWaiting && !menu",
+    "context": "Editor && vim_mode == normal && !menu",
     "bindings": {
       "space e": "project_panel::ToggleFocus",
       "space f f": "file_finder::Toggle",
